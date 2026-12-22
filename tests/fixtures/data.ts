@@ -1,4 +1,4 @@
-import type { Chapter, Verse } from "@/lib/quran/types";
+import type { Chapter, Verse } from "../../shared/lib/quran/types";
 
 export const chapters: Chapter[] = [
   {

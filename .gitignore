@@ -2,12 +2,14 @@
 node_modules/
 
 # build output
-.next/
-out/
+.nuxt/
+.output/
+.data/
+.nitro/
+.cache/
 dist/
 coverage/
 *.tsbuildinfo
-next-env.d.ts
 
 # tests
 test-results/

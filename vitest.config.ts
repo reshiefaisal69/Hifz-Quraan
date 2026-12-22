@@ -1,19 +1,21 @@
+import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
-import react from "@vitejs/plugin-react";
-import path from "node:path";
+import vue from "@vitejs/plugin-vue";
+
+const r = (p: string) => fileURLToPath(new URL(p, import.meta.url));
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [vue()],
   resolve: {
     alias: {
-      "@": path.resolve(import.meta.dirname, "src"),
-      "server-only": path.resolve(import.meta.dirname, "tests/server-only-stub.ts"),
+      "#shared": r("./shared"),
+      "~": r("./app"),
     },
   },
   test: {
-    environment: "jsdom",
-    globals: true,
-    setupFiles: ["./vitest.setup.ts"],
-    include: ["src/**/*.test.{ts,tsx}"],
+    environment: "happy-dom",
+    include: ["shared/**/*.test.ts", "server/**/*.test.ts", "app/**/*.test.ts", "tests/unit/**/*.test.ts"],
+    setupFiles: ["./tests/setup.ts"],
+    restoreMocks: true,
   },
 });

@@ -8,7 +8,9 @@
 #
 # Vercel's own GitHub link still builds preview deployments for pull requests
 # and other branches. vercel.json turns its automatic deploy off for main and
-# develop, so each push to them is deployed once, by this workflow.
+# develop, so each push to them is deployed once, by this workflow. It also
+# sets the framework to Nuxt, so `vercel build` builds this app with Nitro's
+# Vercel preset whatever the project's dashboard setting says.
 #
 # Needs one repository secret: VERCEL_TOKEN (a Vercel access token).
 # The Vercel team, project and sandbox address come from repository variables
@@ -48,7 +50,7 @@ jobs:
       VERCEL_PROJECT: ${{ vars.VERCEL_PROJECT || 'hifz-quraan' }}
       SANDBOX_DOMAIN: ${{ vars.VERCEL_SANDBOX_DOMAIN || 'hifz-quraan-develop.vercel.app' }}
       VERCEL_ENV: ${{ github.ref_name == 'main' && 'production' || 'preview' }}
-      NEXT_TELEMETRY_DISABLED: "1"
+      NUXT_TELEMETRY_DISABLED: "1"
     steps:
       - name: Check the Vercel token is set
         run: |

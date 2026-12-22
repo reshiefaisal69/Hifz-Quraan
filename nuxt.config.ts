@@ -1,0 +1,54 @@
+// Nuxt 4: Vue pages in app/, server routes (Nitro) in server/, code shared by
+// both in shared/. Deploys to Vercel with Nitro's Vercel preset (detected
+// automatically on Vercel).
+
+const securityHeaders = {
+  "X-Content-Type-Options": "nosniff",
+  "X-Frame-Options": "DENY",
+  "Referrer-Policy": "strict-origin-when-cross-origin",
+  "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+};
+
+export default defineNuxtConfig({
+  compatibilityDate: "2026-12-01",
+  devtools: { enabled: false },
+  telemetry: false,
+  css: [
+    "@fontsource/amiri-quran/400.css",
+    "@fontsource/scheherazade-new/400.css",
+    "@fontsource-variable/literata/index.css",
+    "~/assets/css/main.css",
+  ],
+  app: {
+    head: {
+      htmlAttrs: { lang: "en" },
+      title: "Hifz Quraan",
+      meta: [
+        { name: "description", content: "Read, listen to and memorise the Quran: translations, word by word meanings, tafsir, many reciters, ayah repeat and offline recitations." },
+        { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" },
+        { name: "theme-color", media: "(prefers-color-scheme: light)", content: "#f4f6f3" },
+        { name: "theme-color", media: "(prefers-color-scheme: dark)", content: "#101513" },
+        { name: "application-name", content: "Hifz Quraan" },
+        { name: "apple-mobile-web-app-capable", content: "yes" },
+      ],
+      link: [
+        { rel: "manifest", href: "/manifest.webmanifest" },
+        { rel: "icon", href: "/icon.svg", type: "image/svg+xml" },
+        { rel: "apple-touch-icon", href: "/icon-192.png" },
+      ],
+    },
+  },
+  routeRules: {
+    "/**": { headers: securityHeaders },
+    // The service worker must never be cached by the browser's HTTP cache,
+    // or app updates would be slow to arrive.
+    "/sw.js": { headers: { ...securityHeaders, "Cache-Control": "no-cache" } },
+  },
+  typescript: {
+    strict: true,
+    typeCheck: false,
+  },
+  vite: {
+    build: { sourcemap: false },
+  },
+});

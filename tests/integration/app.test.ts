@@ -1,4 +1,4 @@
-// Starts the built app (`next start`) against a local fake of the Quran API
+// Starts the built app (`node .output/server/index.mjs`) against a local fake of the Quran API
 // and checks real HTTP responses: server-rendered pages, the API proxy and
 // its allowlist, redirects, 404s and upstream failures.
 // Run with `npm run test:integration` (it builds first).
@@ -33,6 +33,9 @@ function startUpstream(): Promise<number> {
     if (p === "verses/by_chapter/1") return send(200, { verses: [{ id: 1, verse_number: 1, verse_key: "1:1", juz_number: 1, hizb_number: 1, rub_el_hizb_number: 1, page_number: 1, text_uthmani: "بِسْمِ", words: [], translations: [{ resource_id: 131, text: "In the Name of Allah" }] }], pagination: { per_page: 50, current_page: 1, next_page: null, total_pages: 1, total_records: 1 } });
     if (p === "verses/by_chapter/3") return send(500, { message: "boom" });
     if (p === "quran/recitations/7") return send(200, { audio_files: [{ verse_key: "1:1", url: "Alafasy/mp3/001001.mp3" }, { verse_key: "1:2", url: "javascript:alert(1)" }] });
+    if (p === "resources/recitations") return send(200, { recitations: [{ id: 7, reciter_name: "Mishari Rashid al-Afasy", style: "Murattal" }] });
+    if (p === "resources/chapter_reciters") return send(200, { reciters: [{ id: 3, name: "Abdur-Rahman as-Sudais", style: { name: "Murattal" }, qirat: { name: "Hafs" } }] });
+    if (p === "chapter_recitations/3/1") return send(200, { audio_file: { audio_url: "https://download.quranicaudio.com/q/001.mp3", file_size: 100, timestamps: [{ verse_key: "1:1", timestamp_from: 0, timestamp_to: 4000 }] } });
     return send(404, { message: "not found" });
   });
   return new Promise((resolve) => upstream.listen(0, "127.0.0.1", () => resolve((upstream.address() as AddressInfo).port)));
@@ -41,7 +44,7 @@ function startUpstream(): Promise<number> {
 async function waitForApp(url: string, child: ChildProcess) {
   const deadline = Date.now() + 60_000;
   while (Date.now() < deadline) {
-    if (child.exitCode !== null) throw new Error(`next start exited with ${child.exitCode}`);
+    if (child.exitCode !== null) throw new Error(`the app exited with ${child.exitCode}`);
     try {
       const r = await fetch(`${url}/about`);
       if (r.ok) return;
@@ -50,15 +53,15 @@ async function waitForApp(url: string, child: ChildProcess) {
     }
     await new Promise((r) => setTimeout(r, 300));
   }
-  throw new Error("next start did not come up in 60s");
+  throw new Error("the app did not come up in 60s");
 }
 
 beforeAll(async () => {
   const upstreamPort = await startUpstream();
   const appPort = 4000 + Math.floor(Math.random() * 2000);
   base = `http://127.0.0.1:${appPort}`;
-  app = spawn("npx", ["next", "start", "-p", String(appPort), "-H", "127.0.0.1"], {
-    env: { ...process.env, QURAN_API_BASE: `http://127.0.0.1:${upstreamPort}/api/v4`, QF_CLIENT_ID: "", QF_CLIENT_SECRET: "", NEXT_TELEMETRY_DISABLED: "1" },
+  app = spawn(process.execPath, [".output/server/index.mjs"], {
+    env: { ...process.env, PORT: String(appPort), HOST: "127.0.0.1", QURAN_API_BASE: `http://127.0.0.1:${upstreamPort}/api/v4`, QF_CLIENT_ID: "", QF_CLIENT_SECRET: "" },
     stdio: ["ignore", "pipe", "pipe"],
   });
   await waitForApp(base, app);
@@ -79,6 +82,16 @@ describe("pages", () => {
     expect(html).toContain("Hifz Quraan");
     expect(res.headers.get("x-content-type-options")).toBe("nosniff");
     expect(res.headers.get("x-frame-options")).toBe("DENY");
+    expect(html).toContain('rel="manifest"');
+  });
+
+  it("serves the offline files", async () => {
+    const sw = await fetch(`${base}/sw.js`);
+    expect(sw.status).toBe(200);
+    expect(sw.headers.get("cache-control")).toBe("no-cache");
+    expect(await sw.text()).toContain("MAX_DATA_AGE_MS");
+    expect((await fetch(`${base}/manifest.webmanifest`)).status).toBe(200);
+    expect((await fetch(`${base}/offline.html`)).status).toBe(200);
   });
 
   it("renders a surah page header and bismillah rule", async () => {
@@ -92,7 +105,10 @@ describe("pages", () => {
   it("renders surah info without scripts from the API", async () => {
     const html = await (await fetch(`${base}/surah/1/info`)).text();
     expect(html).toContain("The Opener of the Book.");
-    expect(html).not.toContain("alert(1)");
+    // The page shows no script from the API. (The raw text is in Nuxt's data
+    // payload as an escaped JSON string, which browsers never run.)
+    expect(html).not.toContain("<script>alert(1)");
+    expect(html).toContain("\\u003Cscript>alert(1)");
   });
 
   it("returns 404 for things that don't exist", async () => {
@@ -135,6 +151,21 @@ describe("API proxy", () => {
   it("makes audio URLs absolute and drops bad ones", async () => {
     const body = (await (await fetch(`${base}/api/quran/quran/recitations/7?chapter_number=1`)).json()) as { audio_files: { url: string }[] };
     expect(body.audio_files).toEqual([{ verse_key: "1:1", url: "https://verses.quran.com/Alafasy/mp3/001001.mp3" }]);
+  });
+
+  it("allows chapter recitations with verse timings", async () => {
+    const res = await fetch(`${base}/api/quran/chapter_recitations/3/1?segments=true&evil=1`);
+    expect(res.status).toBe(200);
+    expect(upstreamHits).toContain("/api/v4/chapter_recitations/3/1?segments=true");
+  });
+
+  it("lists reciters from every source", async () => {
+    const body = (await (await fetch(`${base}/api/reciters`)).json()) as { reciters: { key: string }[]; unavailable: string[] };
+    const keys = body.reciters.map((r) => r.key);
+    expect(keys[0]).toBe("qc:3");
+    expect(keys).toContain("qa:7");
+    expect(keys).toContain("in:ar.alafasy");
+    expect(body.unavailable).toEqual([]);
   });
 
   it("hides upstream errors behind a 502", async () => {
