@@ -1,7 +1,7 @@
 // Runs the speech model off the main thread, so the page stays smooth while
 // a recitation is being checked.
 
-import { RECITE_MODEL, TRANSFORMERS_URL } from "#shared/lib/recite/model";
+import { RECITE_MODEL, TRANSFORMERS_URL, decodeOptions } from "#shared/lib/recite/model";
 import type { WorkerRequest, WorkerResponse } from "~/utils/recite/protocol";
 
 /** The parts of Transformers.js used here. */
@@ -68,16 +68,7 @@ async function load(): Promise<Transcriber> {
 
 /** Most of a model's first run is one-off set-up; do it now rather than on the first verse. */
 async function warmUp(tr: Transcriber): Promise<void> {
-  await tr(new Float32Array(16000), { ...options(1), max_new_tokens: 4 });
-}
-
-/**
- * Settings for one check. The answer is capped at about what can be recited
- * in that time: on noise the model can otherwise write on and on, and every
- * extra word costs time.
- */
-function options(seconds: number): Record<string, unknown> {
-  return { language: "arabic", task: "transcribe", return_timestamps: false, max_new_tokens: Math.min(220, Math.ceil(seconds * 8) + 12) };
+  await tr(new Float32Array(16000), { ...decodeOptions(1), max_new_tokens: 4 });
 }
 
 scope.onmessage = async (e) => {
@@ -97,14 +88,7 @@ scope.onmessage = async (e) => {
       ready ??= load();
       const tr = await ready;
       const started = performance.now();
-      const opts = options(msg.audio.length / 16000);
-      let out;
-      try {
-        out = await tr(msg.audio, opts);
-      } catch {
-        // A model saved without language settings: it only knows Arabic anyway.
-        out = await tr(msg.audio, { return_timestamps: false, max_new_tokens: opts.max_new_tokens });
-      }
+      const out = await tr(msg.audio, decodeOptions(msg.audio.length / 16000));
       const text = Array.isArray(out) ? out.map((o) => o.text).join(" ") : out.text;
       post({ type: "result", id: msg.id, text, ms: Math.round(performance.now() - started) });
     } catch (err) {

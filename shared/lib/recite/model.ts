@@ -17,6 +17,28 @@ export const RECITE_MODEL = {
   credit: "Tarteel AI's whisper-tiny-ar-quran (Apache-2.0)",
 } as const;
 
+/**
+ * How every check starts: <|startoftranscript|> <|ar|> <|transcribe|> <|notimestamps|>.
+ * Tarteel trained the model with this start (Arabic, transcribe). The copy's
+ * settings don't say it understands languages, so Transformers.js treats it
+ * as English-only and refuses a `language` option; giving the start tokens
+ * directly avoids that and makes it write Arabic.
+ */
+export const ARABIC_PROMPT_IDS = [50258, 50272, 50359, 50363] as const;
+
+/**
+ * Options for one check of `seconds` of audio. The answer is capped at about
+ * what can be recited in that time: on noise the model can otherwise write on
+ * and on, and every extra word costs time.
+ */
+export function decodeOptions(seconds: number): Record<string, unknown> {
+  return {
+    decoder_input_ids: [...ARABIC_PROMPT_IDS],
+    return_timestamps: false,
+    max_new_tokens: Math.min(220, Math.ceil(Math.max(0, seconds) * 8) + 12),
+  };
+}
+
 /** Transformers.js (Apache-2.0), loaded only when recite mode is used. */
 export const TRANSFORMERS_URL = "https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.2/dist/transformers.min.js";
 
