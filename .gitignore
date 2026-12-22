@@ -1,0 +1,28 @@
+# dependencies
+node_modules/
+
+# build output
+.next/
+out/
+dist/
+coverage/
+*.tsbuildinfo
+next-env.d.ts
+
+# tests
+test-results/
+playwright-report/
+playwright/.cache/
+
+# env and secrets
+.env
+.env.*
+!.env.example
+
+# agent workflow
+.agent-runs/
+.claude/worktrees/
+
+# misc
+.DS_Store
+*.log
