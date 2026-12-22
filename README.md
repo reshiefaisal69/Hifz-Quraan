@@ -83,6 +83,15 @@ the Quran Foundation.
   (verifier, worker, judge and memory agents, `/ship-feature`), with a final
   human code review and no automatic merging.
 
+## Branches and deploys
+
+- `main` is the live app at hifz-quraan.vercel.app. It deploys to Vercel
+  production after the CI checks pass.
+- `develop` is the sandbox at hifz-quraan-develop.vercel.app. It deploys as a
+  Vercel preview after the same checks, and you sign in to Vercel to open it.
+- New work goes into `develop` by pull request. Once it has been tested on the
+  sandbox, a pull request from `develop` into `main` takes it live.
+
 ## License
 
 The code in this repository is under the MIT License (see `LICENSE`). Quran
