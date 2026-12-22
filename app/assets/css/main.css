@@ -478,3 +478,32 @@ button:disabled { opacity: .4; cursor: default; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; }
 }
+
+/* Recite from memory */
+.recite { max-width: var(--measure); margin-inline: auto; padding-bottom: 2rem; }
+.recite-setup, .recite-controls, .recite-summary { display: flex; flex-direction: column; gap: .75rem; margin-top: 1rem; }
+.recite-controls { position: sticky; bottom: calc(var(--dock-h) + .75rem); background: var(--bg); padding-top: .5rem; }
+.recite-buttons { display: flex; flex-wrap: wrap; gap: .5rem; }
+.mic-btn { align-self: center; min-width: 12rem; min-height: 3.25rem; border-radius: 999px; font-size: 1rem; }
+.mic-btn.live { box-shadow: 0 0 0 6px color-mix(in srgb, var(--accent) 22%, transparent); transition: box-shadow .3s var(--ease); }
+.recite-verses { margin-top: 1rem; }
+.recite-verse { padding: .75rem 0; border-bottom: 1px solid var(--border); }
+.recite-verse.current { border-bottom-color: color-mix(in srgb, var(--accent) 35%, var(--border)); }
+.recite-line { font-family: var(--font-uthmani); line-height: 2.3; margin: 0; word-spacing: .1em; }
+.recite-line .roundel { width: 1.9rem; height: 1.9rem; font-size: .75rem; font-family: var(--font-ui); vertical-align: middle; }
+.w { border-radius: 6px; transition: color .2s var(--ease), background-color .2s var(--ease); }
+.w-ok { color: var(--text); }
+.w-wrong { color: var(--danger); cursor: pointer; }
+.w-skipped { color: var(--danger); text-decoration: underline dotted; text-underline-offset: .35em; cursor: pointer; }
+.w-hidden { color: transparent; background: var(--surface-2); }
+.w-said { background: color-mix(in srgb, var(--accent) 22%, var(--surface-2)); }
+.w-busy { animation: w-pulse 1.2s ease-in-out infinite; }
+.w-hint { color: var(--text-muted); }
+.w-peek { color: var(--text-muted); }
+.w-extra { color: var(--danger); font-family: var(--font-ui); font-weight: 700; padding: 0 .2em; cursor: pointer; }
+.recite-note { font-size: .875rem; margin: .4rem 0 0; color: var(--text-muted); }
+.recite-note b { color: var(--danger); font-family: var(--font-uthmani); font-size: 1.2rem; font-weight: 400; }
+.recite-summary h2 { margin: 0; }
+.recite-credit { margin-top: 1.5rem; }
+@keyframes w-pulse { 50% { opacity: .55; } }
+@media (prefers-reduced-motion: reduce) { .w-busy { animation: none; } }

@@ -26,6 +26,11 @@ describe("sanitizeSettings", () => {
     expect(sanitizeSettings({ reciterKey: "in:ar.husary", recitationId: 9 }).reciterKey).toBe("in:ar.husary");
     expect(sanitizeSettings({ reciterKey: "../x" }).reciterKey).toBe(DEFAULT_SETTINGS.reciterKey);
   });
+  it("keeps recite-from-memory choices and fixes bad ones", () => {
+    const s = sanitizeSettings({ reciteSound: false, reciteVibrate: "no", reciteStrictness: "strict", reciteShowWords: false });
+    expect(s).toMatchObject({ reciteSound: false, reciteVibrate: true, reciteStrictness: "strict", reciteShowWords: false });
+    expect(sanitizeSettings({ reciteStrictness: "harsh" }).reciteStrictness).toBe("lenient");
+  });
   it("allows repeating the selection until stopped", () => {
     expect(sanitizeSettings({ rangeRepeat: 0 }).rangeRepeat).toBe(0);
     expect(sanitizeSettings({ verseRepeat: 0 }).verseRepeat).toBe(1);

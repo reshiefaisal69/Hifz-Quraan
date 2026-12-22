@@ -6,6 +6,7 @@ import type { ArabicScript } from "../quran/types";
 export type Theme = "light" | "sepia" | "dark" | "system";
 export type ReadingMode = "translation" | "reading";
 export type WordTooltip = "none" | "translation" | "transliteration" | "both";
+export type ReciteStrictness = "lenient" | "strict";
 
 export interface Settings {
   theme: Theme;
@@ -27,6 +28,14 @@ export interface Settings {
   keepRecent: boolean;
   autoScroll: boolean;
   tafsirId: number;
+  /** Recite from memory: short sound on a mistake. */
+  reciteSound: boolean;
+  /** Recite from memory: buzz on a mistake. */
+  reciteVibrate: boolean;
+  /** Recite from memory: forgive small slips within a word, or not. */
+  reciteStrictness: ReciteStrictness;
+  /** Recite from memory: show each word as it is recited (off: only mistakes show). */
+  reciteShowWords: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -46,12 +55,17 @@ export const DEFAULT_SETTINGS: Settings = {
   keepRecent: true,
   autoScroll: true,
   tafsirId: DEFAULT_TAFSIR_ID,
+  reciteSound: true,
+  reciteVibrate: true,
+  reciteStrictness: "lenient",
+  reciteShowWords: true,
 };
 
 const THEMES: readonly Theme[] = ["light", "sepia", "dark", "system"];
 const MODES: readonly ReadingMode[] = ["translation", "reading"];
 const SCRIPTS: readonly ArabicScript[] = ["uthmani", "indopak", "tajweed"];
 const TOOLTIPS: readonly WordTooltip[] = ["none", "translation", "transliteration", "both"];
+const STRICTNESS: readonly ReciteStrictness[] = ["lenient", "strict"];
 export const PLAYBACK_RATES = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2] as const;
 
 function oneOf<T>(value: unknown, allowed: readonly T[], fallback: T): T {
@@ -101,6 +115,10 @@ export function sanitizeSettings(raw: unknown): Settings {
     keepRecent: typeof r.keepRecent === "boolean" ? r.keepRecent : d.keepRecent,
     autoScroll: typeof r.autoScroll === "boolean" ? r.autoScroll : d.autoScroll,
     tafsirId: positiveId(r.tafsirId, d.tafsirId),
+    reciteSound: typeof r.reciteSound === "boolean" ? r.reciteSound : d.reciteSound,
+    reciteVibrate: typeof r.reciteVibrate === "boolean" ? r.reciteVibrate : d.reciteVibrate,
+    reciteStrictness: oneOf(r.reciteStrictness, STRICTNESS, d.reciteStrictness),
+    reciteShowWords: typeof r.reciteShowWords === "boolean" ? r.reciteShowWords : d.reciteShowWords,
   };
 }
 

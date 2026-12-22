@@ -46,11 +46,11 @@ describe("VerseCard", () => {
     expect(w.emitted("toggleBookmark")).toEqual([["1:2"]]);
   });
 
-  it("opens the More menu with memorise, copy and tafsir", async () => {
+  it("opens the More menu with memorise, recite, copy and tafsir", async () => {
     const w = mountCard();
     await w.find('[aria-haspopup="menu"]').trigger("click");
     const items = w.findAll('[role="menuitem"]').map((m) => m.text());
-    expect(items).toEqual(["Memorise from here", "Copy text", "Copy link", "Tafsir"]);
+    expect(items).toEqual(["Memorise from here", "Recite from memory from here", "Copy text", "Copy link", "Tafsir"]);
     await w.findAll('[role="menuitem"]')[0]!.trigger("click");
     expect(w.emitted("memorise")).toEqual([["1:2"]]);
     await flushPromises();

@@ -242,6 +242,68 @@ describe("Player with one file per verse", () => {
   });
 });
 
+describe("Player skipping the silence in verse files", () => {
+  const bounds = { startMs: 600, endMs: 4200 };
+  function trimmedPlayer() {
+    return new Player({
+      createAudio: () => new FakeAudio() as unknown as HTMLAudioElement,
+      keepRecent: () => false,
+      speechBounds: () => bounds,
+      measureSpeech: async () => bounds,
+    });
+  }
+
+  it("starts each verse where the voice starts", async () => {
+    const p = trimmedPlayer();
+    await p.play(req("in:ar.alafasy", 20, 22));
+    expect(FakeAudio.all[0]!.currentTime).toBe(0.6);
+  });
+
+  it("moves on shortly after the voice ends, without waiting for the file to end", async () => {
+    const p = trimmedPlayer();
+    await p.play(req("in:ar.alafasy", 20, 22));
+    await flush();
+    const [a, b] = FakeAudio.all;
+    a!.advanceTo(4.0);
+    await flush();
+    expect(p.state.progress?.verseKey).toBe("79:20");
+    a!.advanceTo(4.19);
+    await flush();
+    expect(p.state.progress?.verseKey).toBe("79:21");
+    expect(a!.paused).toBe(true);
+    expect(b!.paused).toBe(false);
+    expect(b!.currentTime).toBe(0.6);
+  });
+
+  it("repeats a verse from where the voice starts", async () => {
+    const p = trimmedPlayer();
+    await p.play(req("in:ar.alafasy", 20, 20, 2));
+    const a = FakeAudio.all[0]!;
+    a.advanceTo(4.19);
+    await flush();
+    expect(p.state.progress).toMatchObject({ verseKey: "79:20", repeat: 2 });
+    expect(a.currentTime).toBe(0.6);
+  });
+
+  it("plays whole files when a verse hasn't been measured", async () => {
+    const p = new Player({
+      createAudio: () => new FakeAudio() as unknown as HTMLAudioElement,
+      keepRecent: () => false,
+      speechBounds: () => undefined,
+      measureSpeech: async () => null,
+    });
+    await p.play(req("in:ar.alafasy", 20, 21));
+    const a = FakeAudio.all[0]!;
+    expect(a.currentTime).toBe(0);
+    a.advanceTo(30);
+    await flush();
+    expect(p.state.progress?.verseKey).toBe("79:20");
+    a.finish();
+    await flush();
+    expect(p.state.progress?.verseKey).toBe("79:21");
+  });
+});
+
 describe("Player errors", () => {
   it("shows a message when the reciter has no audio", async () => {
     const p = makePlayer();

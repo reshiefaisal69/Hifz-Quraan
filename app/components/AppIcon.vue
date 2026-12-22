@@ -6,7 +6,7 @@ defineProps<{ name: IconName; filled?: boolean }>();
 <script lang="ts">
 export type IconName =
   | "play" | "pause" | "next" | "prev" | "close" | "bookmark" | "copy" | "book" | "link" | "search"
-  | "settings" | "more" | "play-from" | "repeat" | "download" | "check" | "trash" | "info" | "chevron";
+  | "settings" | "more" | "play-from" | "repeat" | "download" | "check" | "trash" | "info" | "chevron" | "mic" | "eye";
 </script>
 
 <template>
@@ -30,5 +30,7 @@ export type IconName =
     <template v-else-if="name === 'trash'"><path d="M4.5 7h15" /><path d="M9.5 7V4.5h5V7" /><path d="M6.5 7l1 13h9l1-13" /></template>
     <template v-else-if="name === 'info'"><circle cx="12" cy="12" r="8.5" /><line x1="12" y1="11" x2="12" y2="16" /><circle cx="12" cy="8" r=".6" fill="currentColor" /></template>
     <polyline v-else-if="name === 'chevron'" points="9 6 15 12 9 18" />
+    <template v-else-if="name === 'mic'"><rect x="9" y="3" width="6" height="11.5" rx="3" /><path d="M5.5 11a6.5 6.5 0 0 0 13 0" /><line x1="12" y1="17.5" x2="12" y2="21" /></template>
+    <template v-else-if="name === 'eye'"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" /><circle cx="12" cy="12" r="2.8" /></template>
   </svg>
 </template>
