@@ -1,0 +1,68 @@
+# Deploys main to Vercel production, only after the CI checks pass.
+#
+# Vercel's own GitHub link still builds preview deployments for pull requests
+# and other branches. vercel.json turns its automatic deploy off for main
+# only, so each merge is deployed once, by this workflow.
+#
+# Needs one repository secret: VERCEL_TOKEN (a Vercel access token).
+# The Vercel team and project come from repository variables VERCEL_SCOPE and
+# VERCEL_PROJECT when set, otherwise from the defaults below.
+name: Deploy to Vercel
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # One production deploy at a time; a newer push waits rather than cancelling
+  # a deploy that is halfway through.
+  group: vercel-production
+  cancel-in-progress: false
+
+jobs:
+  checks:
+    name: CI
+    uses: ./.github/workflows/ci.yml
+
+  deploy:
+    name: Deploy production
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      VERCEL_SCOPE: ${{ vars.VERCEL_SCOPE || 'reshie1' }}
+      VERCEL_PROJECT: ${{ vars.VERCEL_PROJECT || 'hifz-quraan' }}
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - name: Check the Vercel token is set
+        run: |
+          if [ -z "$VERCEL_TOKEN" ]; then
+            echo "::error title=VERCEL_TOKEN missing::Add a Vercel access token as the repository secret VERCEL_TOKEN (Settings > Secrets and variables > Actions), then re-run this workflow."
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: npm
+      - name: Install the Vercel CLI
+        run: npm install --global vercel@69
+      - name: Link the Vercel project
+        run: vercel link --yes --scope "$VERCEL_SCOPE" --project "$VERCEL_PROJECT"
+      - name: Pull production settings and environment variables
+        run: vercel pull --yes --environment=production
+      - name: Build
+        run: vercel build --prod
+      - name: Deploy
+        id: deploy
+        run: |
+          url="$(vercel deploy --prebuilt --prod)"
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          echo "Deployed to production: $url" >> "$GITHUB_STEP_SUMMARY"
