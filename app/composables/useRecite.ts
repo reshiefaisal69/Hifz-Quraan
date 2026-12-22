@@ -5,7 +5,7 @@ import { computed, onBeforeUnmount, reactive, shallowRef } from "vue";
 import { ReciteSession, type SessionView } from "#shared/lib/recite/session";
 import { countMistakes, type ExpectedWord, type ExtraWord, type WordResult } from "#shared/lib/recite/align";
 import { VoiceDetector } from "#shared/lib/recite/vad";
-import { isBusy, loadModel, transcribe } from "~/utils/recite/recognizer";
+import { isBusy, loadModel, modelState, transcribe } from "~/utils/recite/recognizer";
 import { MicError, openMic, type Mic } from "~/utils/recite/mic";
 import { playMistakeSound, primeSound, vibrate } from "~/utils/recite/feedback";
 import { useSettings } from "./useStores";
@@ -16,6 +16,10 @@ export type RecitePhase = "setup" | "starting" | "listening" | "finishing" | "do
 const LIVE_EVERY_MS = 1200;
 /** Shorter audio isn't worth a live check. */
 const LIVE_MIN_SAMPLES = 16000 * 0.7;
+/** Long utterances are checked in pieces this long, so each check stays quick. */
+const MAX_UTTERANCE_MS = 12000;
+/** Skip live checks when a check takes longer than this share of the audio it covers. */
+const LIVE_MAX_COST = 0.6;
 
 export function useRecite(expected: () => ExpectedWord[]) {
   const { settings } = useSettings();
@@ -32,7 +36,8 @@ export function useRecite(expected: () => ExpectedWord[]) {
   const hinted = shallowRef<Set<number>>(new Set());
 
   let mic: Mic | null = null;
-  let vad = new VoiceDetector();
+  const newDetector = () => new VoiceDetector({ maxUtteranceMs: MAX_UTTERANCE_MS });
+  let vad = newDetector();
   let session: ReciteSession | null = null;
   /** Results before the last "start this verse again". */
   let frozenWords: WordResult[] = [];
@@ -108,6 +113,10 @@ export function useRecite(expected: () => ExpectedWord[]) {
 
   function liveCheck() {
     if (!vad.isSpeaking || isBusy()) return;
+    // On a slow device, live checks would hold up the checks of finished
+    // phrases: words then appear at each pause instead.
+    const { lastCheckMs, lastAudioMs } = modelState;
+    if (lastCheckMs !== null && lastAudioMs && lastCheckMs / lastAudioMs > LIVE_MAX_COST) return;
     const audio = vad.current();
     if (!audio || audio.length < LIVE_MIN_SAMPLES) return;
     const gen = generation;
@@ -128,7 +137,7 @@ export function useRecite(expected: () => ExpectedWord[]) {
     state.phase = "starting";
     try {
       await loadModel();
-      vad = new VoiceDetector();
+      vad = newDetector();
       mic = await openMic(onSamples);
       state.phase = "listening";
       timer = setInterval(liveCheck, LIVE_EVERY_MS);
@@ -173,7 +182,7 @@ export function useRecite(expected: () => ExpectedWord[]) {
     utterances = [];
     live = null;
     generation++;
-    vad = new VoiceDetector();
+    vad = newDetector();
     words.value = [...frozenWords, ...all.slice(start).map(() => ({ status: "pending" as const }))];
     extras.value = frozenExtras;
     next.value = start;

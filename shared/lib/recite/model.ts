@@ -8,10 +8,12 @@
 export const RECITE_MODEL = {
   id: "omartariq612/whisper-tiny-ar-quran-onnx",
   revision: "dd267ef0060ac2005165c8af46718d6ad984be02",
-  /** Smaller, quantised files: 10.1 MB encoder + 86.8 MB decoder. */
+  /** On the processor: quantised files, 10.1 MB encoder + 86.8 MB decoder. */
   dtype: { encoder_model: "q8", decoder_model_merged: "q4" },
-  /** Download size shown before downloading. */
-  sizeMb: 97,
+  /** On the graphics chip, quantised encoders run slowly, so the full one is used (32.9 MB). */
+  gpuDtype: { encoder_model: "fp32", decoder_model_merged: "q4" },
+  /** Download size shown before downloading (the larger of the two). */
+  sizeMb: 120,
   credit: "Tarteel AI's whisper-tiny-ar-quran (Apache-2.0)",
 } as const;
 

@@ -43,7 +43,7 @@ async function load(): Promise<Transcriber> {
     t.pipeline("automatic-speech-recognition", RECITE_MODEL.id, {
       revision: RECITE_MODEL.revision,
       device,
-      dtype: { ...RECITE_MODEL.dtype },
+      dtype: { ...(device === "webgpu" ? RECITE_MODEL.gpuDtype : RECITE_MODEL.dtype) },
       progress_callback: (p) => {
         if (p.status === "progress_total" && typeof p.loaded === "number" && typeof p.total === "number") {
           post({ type: "progress", loaded: p.loaded, total: p.total });
@@ -53,6 +53,7 @@ async function load(): Promise<Transcriber> {
   if (await hasWebGpu()) {
     try {
       const tr = await make("webgpu");
+      await warmUp(tr);
       post({ type: "ready", device: "webgpu" });
       return tr;
     } catch {
@@ -60,8 +61,23 @@ async function load(): Promise<Transcriber> {
     }
   }
   const tr = await make("wasm");
+  await warmUp(tr);
   post({ type: "ready", device: "wasm" });
   return tr;
+}
+
+/** Most of a model's first run is one-off set-up; do it now rather than on the first verse. */
+async function warmUp(tr: Transcriber): Promise<void> {
+  await tr(new Float32Array(16000), { ...options(1), max_new_tokens: 4 });
+}
+
+/**
+ * Settings for one check. The answer is capped at about what can be recited
+ * in that time: on noise the model can otherwise write on and on, and every
+ * extra word costs time.
+ */
+function options(seconds: number): Record<string, unknown> {
+  return { language: "arabic", task: "transcribe", return_timestamps: false, max_new_tokens: Math.min(220, Math.ceil(seconds * 8) + 12) };
 }
 
 scope.onmessage = async (e) => {
@@ -81,12 +97,13 @@ scope.onmessage = async (e) => {
       ready ??= load();
       const tr = await ready;
       const started = performance.now();
+      const opts = options(msg.audio.length / 16000);
       let out;
       try {
-        out = await tr(msg.audio, { language: "arabic", task: "transcribe", return_timestamps: false });
+        out = await tr(msg.audio, opts);
       } catch {
         // A model saved without language settings: it only knows Arabic anyway.
-        out = await tr(msg.audio, { return_timestamps: false });
+        out = await tr(msg.audio, { return_timestamps: false, max_new_tokens: opts.max_new_tokens });
       }
       const text = Array.isArray(out) ? out.map((o) => o.text).join(" ") : out.text;
       post({ type: "result", id: msg.id, text, ms: Math.round(performance.now() - started) });
