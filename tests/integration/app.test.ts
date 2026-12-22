@@ -111,6 +111,16 @@ describe("pages", () => {
     expect(html).toContain("\\u003Cscript>alert(1)");
   });
 
+  it("renders the recite-from-memory page and allows the microphone on this site only", async () => {
+    const res = await fetch(`${base}/recite/1?from=1&to=7`);
+    expect(res.status).toBe(200);
+    const html = await res.text();
+    expect(html).toContain("Recite from memory");
+    expect(html).toContain("Al-Fatihah");
+    expect(res.headers.get("permissions-policy")).toContain("microphone=(self)");
+    expect((await fetch(`${base}/recite/115`)).status).toBe(404);
+  });
+
   it("returns 404 for things that don't exist", async () => {
     expect((await fetch(`${base}/surah/115`)).status).toBe(404);
     expect((await fetch(`${base}/surah/abc`)).status).toBe(404);

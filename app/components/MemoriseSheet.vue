@@ -135,6 +135,13 @@ function cancel() {
   abort?.abort();
 }
 
+/** Recite the passage from memory, with the app checking it. */
+function testMe() {
+  const target = `/recite/${chapter.value}?from=${from.value}&to=${to.value}`;
+  closeMemorise();
+  void navigateTo(target);
+}
+
 function close() {
   if (busy.value === "download") cancel();
   closeMemorise();
@@ -205,6 +212,7 @@ watch(memorise, (open) => {
           <AppIcon :name="downloaded ? 'check' : 'download'" /> {{ downloaded ? "Downloaded" : "Download for offline" }}
         </button>
         <button v-if="reciter.exportable" type="button" class="btn outline" :disabled="!!busy" @click="saveMp3"><AppIcon name="download" /> Save MP3</button>
+        <button type="button" class="btn outline" :disabled="!!busy" @click="testMe"><AppIcon name="mic" /> Test me</button>
       </div>
       <p class="muted small" style="margin-bottom: 0">
         Downloads play in Hifz Quraan with no connection.

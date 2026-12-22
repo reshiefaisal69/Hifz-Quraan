@@ -106,6 +106,7 @@ onBeforeUnmount(() => {
           <Transition name="menu">
             <div v-if="menuOpen" class="menu" role="menu">
               <button type="button" class="menu-item" role="menuitem" @click="menuOpen = false; emit('memorise', verse.verse_key)"><AppIcon name="repeat" /> Memorise from here</button>
+              <NuxtLink class="menu-item" role="menuitem" :to="`/recite/${chapterId}?from=${verse.verse_number}`"><AppIcon name="mic" /> Recite from memory from here</NuxtLink>
               <button type="button" class="menu-item" role="menuitem" @click="copy('text')"><AppIcon name="copy" /> Copy text</button>
               <button type="button" class="menu-item" role="menuitem" @click="copy('link')"><AppIcon name="link" /> Copy link</button>
               <NuxtLink class="menu-item" role="menuitem" :to="`/tafsir/${verse.verse_key}`"><AppIcon name="book" /> Tafsir</NuxtLink>

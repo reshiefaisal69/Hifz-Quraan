@@ -17,7 +17,12 @@ the device for offline use.
   recitations) and from Islamic Network
 - Gapless recitation: reciters with one file per surah play verse after verse
   with no gap, using the verse timings; verse-by-verse reciters have the next
-  verse loaded before the current one ends
+  verse loaded before the current one ends, and the silence recorded before
+  and after each verse file is skipped so verses run on with a short breath
+- Recite from memory: the verses are hidden, you recite aloud, and each word
+  appears as you say it, with wrong, skipped and added words in red and an
+  optional sound. A speech model trained on Quran recitation runs on the
+  device (downloaded once, about 97 MB), so your voice is never sent anywhere
 - Memorise a passage: pick a surah, a verse range (for example 79:20-36) and a
   reciter, play each verse up to 20 times and the passage up to 20 times or
   until you stop, at 0.5x to 2x speed
@@ -95,6 +100,11 @@ for up to seven days, as the Quran Foundation terms allow.
   moves, repeats); `audioStore.ts` (offline cache), `downloads.ts`
 - `shared/lib/audio/` — reciters, tracks, the play timeline and repeat
   logic, the cache index, MP3 joining (no browser code, fully unit-tested)
+- `shared/lib/recite/` — recite from memory: Arabic text cleanup, word
+  alignment, the session and pause detection (no browser code, unit-tested)
+- `app/pages/recite/`, `app/composables/useRecite.ts`, `app/utils/recite/`,
+  `app/workers/recognizer.worker.ts` — the recite page, microphone and the
+  speech model's worker
 - `shared/lib/quran/` — API client, types, verse keys, navigation
 - `shared/lib/html/sanitize.ts` — allow-list parser for HTML from the API
   (translations, tafsir, tajweed); API HTML is never injected as raw HTML
@@ -113,6 +123,11 @@ for up to seven days, as the Quran Foundation terms allow.
   work is shown.
 - Islamic Network recitations: [alquran.cloud](https://alquran.cloud), whose
   terms allow streaming and downloading them for personal and educational use.
+- Recite from memory: Tarteel AI's
+  [whisper-tiny-ar-quran](https://huggingface.co/tarteel-ai/whisper-tiny-ar-quran)
+  speech model (Apache-2.0), in an ONNX copy pinned to one version, run with
+  [Transformers.js](https://github.com/huggingface/transformers.js)
+  (Apache-2.0), which is loaded from jsDelivr only when recite mode is used.
 - Fonts: Amiri Quran, Scheherazade New and Literata, SIL Open Font License,
   via Fontsource.
 

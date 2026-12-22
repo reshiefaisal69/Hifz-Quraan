@@ -8,6 +8,8 @@ import { usePlayer } from "~/composables/usePlayer";
 import { PLAYBACK_RATES, type Settings } from "#shared/lib/store/settings";
 import { browserFetcher, getTafsirs, getTranslations } from "#shared/lib/quran/api";
 import type { TafsirResource, TranslationResource } from "#shared/lib/quran/types";
+import { RECITE_MODEL } from "#shared/lib/recite/model";
+import { checkModelSpeed, modelDownloaded, modelState, removeModel } from "~/utils/recite/recognizer";
 
 const MAX_TRANSLATIONS = 5;
 const { settingsOpen, closeSettings } = useUi();
@@ -55,8 +57,33 @@ function onKey(e: KeyboardEvent) {
   }
 }
 
+const modelOnDevice = ref<boolean | null>(null);
+const speed = ref<string | null>(null);
+
+async function refreshModel() {
+  modelOnDevice.value = await modelDownloaded();
+}
+
+async function deleteModel() {
+  await removeModel();
+  speed.value = null;
+  await refreshModel();
+}
+
+async function testSpeed() {
+  speed.value = modelOnDevice.value ? "Checking…" : `Downloading the speech model (about ${RECITE_MODEL.sizeMb} MB)…`;
+  try {
+    const r = await checkModelSpeed();
+    speed.value = `${(r.audioMs / 1000).toFixed(0)} s of recitation checked in ${(r.ms / 1000).toFixed(1)} s on this device (${r.device === "webgpu" ? "graphics chip" : "processor"}).`;
+  } catch (e) {
+    speed.value = (e as Error).message;
+  }
+  await refreshModel();
+}
+
 watch(settingsOpen, async (open) => {
   if (open) {
+    void refreshModel();
     lastFocus = document.activeElement as HTMLElement | null;
     window.addEventListener("keydown", onKey);
     void loadLists();
@@ -191,6 +218,31 @@ const scripts = [
       <label class="check"><input type="checkbox" :checked="s.autoScroll" @change="set('autoScroll', ($event.target as HTMLInputElement).checked)"> Scroll to the verse being recited</label>
       <label class="check"><input type="checkbox" :checked="s.keepRecent" @change="set('keepRecent', ($event.target as HTMLInputElement).checked)"> Keep the last 3 recitations on this device</label>
       <p class="muted small" style="margin-top: 0">Replaying them then uses no data. Long surahs from whole-surah reciters are streamed instead; download them to keep them.</p>
+
+      <h3>Recite from memory</h3>
+      <label class="check"><input type="checkbox" :checked="s.reciteSound" @change="set('reciteSound', ($event.target as HTMLInputElement).checked)"> Play a short sound on a mistake</label>
+      <label class="check"><input type="checkbox" :checked="s.reciteVibrate" @change="set('reciteVibrate', ($event.target as HTMLInputElement).checked)"> Vibrate on a mistake</label>
+      <label class="check"><input type="checkbox" :checked="s.reciteShowWords" @change="set('reciteShowWords', ($event.target as HTMLInputElement).checked)"> Show words as I recite them</label>
+      <div class="field" role="group" aria-label="How strict">
+        <span>How strict</span>
+        <div class="segmented">
+          <button type="button" class="btn" :aria-pressed="s.reciteStrictness === 'lenient'" @click="set('reciteStrictness', 'lenient')">Lenient</button>
+          <button type="button" class="btn" :aria-pressed="s.reciteStrictness === 'strict'" @click="set('reciteStrictness', 'strict')">Strict</button>
+        </div>
+      </div>
+      <p class="muted small" style="margin-top: 0">Lenient forgives small slips inside a word. Tashkeel and tajweed aren't checked yet, only the words.</p>
+      <div class="field">
+        <span>Speech model</span>
+        <p class="small" style="margin: 0">
+          <template v-if="modelOnDevice">On this device. Your voice is checked here and never sent anywhere.</template>
+          <template v-else>Not downloaded yet (about {{ RECITE_MODEL.sizeMb }} MB). It downloads the first time you recite.</template>
+        </p>
+        <div class="recite-buttons">
+          <button type="button" class="btn outline" :disabled="modelState.status === 'loading'" @click="testSpeed">Test speed on this device</button>
+          <button v-if="modelOnDevice" type="button" class="btn outline" @click="deleteModel"><AppIcon name="trash" /> Remove</button>
+        </div>
+        <p v-if="speed" class="small muted" role="status" style="margin: 0">{{ speed }}</p>
+      </div>
 
       <h3>Tafsir</h3>
       <label class="field">

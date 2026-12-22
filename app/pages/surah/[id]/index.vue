@@ -30,7 +30,8 @@ useHead(() => ({ title: chapter.value ? `Surah ${chapter.value.name_simple} (${c
       <h1><span class="roundel">{{ chapter.id }}</span> {{ chapter.name_simple }}</h1>
       <p class="muted">
         {{ chapter.translated_name?.name }}, {{ chapter.verses_count }} verses, {{ chapter.revelation_place === "madinah" ? "Madani" : "Makki" }} ·
-        <NuxtLink :to="`/surah/${chapter.id}/info`">Surah info</NuxtLink>
+        <NuxtLink :to="`/surah/${chapter.id}/info`">Surah info</NuxtLink> ·
+        <NuxtLink :to="`/recite/${chapter.id}`">Recite from memory</NuxtLink>
       </p>
     </header>
     <p v-if="chapter.bismillah_pre" class="bismillah" lang="ar" aria-label="Bismillah">بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ</p>

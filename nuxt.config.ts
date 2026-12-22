@@ -6,7 +6,8 @@ const securityHeaders = {
   "X-Content-Type-Options": "nosniff",
   "X-Frame-Options": "DENY",
   "Referrer-Policy": "strict-origin-when-cross-origin",
-  "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+  // The microphone is used only by "Recite from memory", on this site only.
+  "Permissions-Policy": "camera=(), microphone=(self), geolocation=()",
 };
 
 export default defineNuxtConfig({
@@ -50,5 +51,7 @@ export default defineNuxtConfig({
   },
   vite: {
     build: { sourcemap: false },
+    // The speech model's worker loads its library with import().
+    worker: { format: "es" },
   },
 });
