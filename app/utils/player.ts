@@ -5,6 +5,9 @@
 // moving to the next verse doesn't wait for the network. When a reciter has
 // one file per surah, verses that follow each other play straight through
 // with no gap at all, and repeats are a jump back inside the same file.
+// For one file per verse, the silence recorded before and after each verse is
+// skipped (see verseTrim.ts) so verses follow each other with a short breath
+// instead of a stop.
 
 import { reactive, readonly } from "vue";
 import {
@@ -14,6 +17,8 @@ import {
 import { resolveWordAudioUrl } from "#shared/lib/quran/audio";
 import { loadTrack } from "./audioSources";
 import { audioStore } from "./audioStore";
+import { measureSpeechBounds, speechBoundsOf } from "./verseTrim";
+import type { SpeechBounds } from "#shared/lib/audio/silence";
 
 export interface PlayRequest {
   parts: RangePart[];
@@ -56,6 +61,10 @@ interface Deck {
 export interface PlayerOptions {
   createAudio?: () => HTMLAudioElement;
   keepRecent?: () => boolean;
+  /** Where the voice starts and ends in a saved verse file (undefined while unknown). */
+  speechBounds?: (url: string) => SpeechBounds | null | undefined;
+  /** Measures a saved verse file's bounds. */
+  measureSpeech?: (url: string) => Promise<unknown>;
 }
 
 export class Player {
@@ -83,10 +92,24 @@ export class Player {
   private advancing = false;
   private readonly createAudio: () => HTMLAudioElement;
   private readonly keepRecent: () => boolean;
+  private readonly speechBounds: (url: string) => SpeechBounds | null | undefined;
+  private readonly measureSpeech: (url: string) => Promise<unknown>;
 
   constructor(opts: PlayerOptions = {}) {
     this.createAudio = opts.createAudio ?? (() => new Audio());
     this.keepRecent = opts.keepRecent ?? (() => true);
+    this.speechBounds = opts.speechBounds ?? speechBoundsOf;
+    this.measureSpeech = opts.measureSpeech ?? measureSpeechBounds;
+  }
+
+  /** Where a segment starts playing: its timing, or where the voice starts in a verse file. */
+  private startMsOf(seg: Segment): number {
+    return seg.startMs ?? this.speechBounds(seg.url)?.startMs ?? 0;
+  }
+
+  /** Where a segment ends: its timing, or shortly after the voice ends in a verse file. */
+  private endMsOf(seg: Segment): number | null {
+    return seg.endMs ?? (seg.startMs === null ? (this.speechBounds(seg.url)?.endMs ?? null) : null);
   }
 
   get view(): Readonly<PlayerState> {
@@ -168,6 +191,7 @@ export class Player {
           });
           if (token !== this.token) return;
           await audioStore.rememberRecent(this.groupKey(seg), seg.url, size);
+          if (seg.startMs === null) await this.measureSpeech(seg.url);
           src = await audioStore.playable(seg.url);
         } catch {
           // Can't save (no CORS, no space, offline): stream instead. A real
@@ -207,9 +231,9 @@ export class Player {
         await this.load(deck, seg, token);
         if (token !== this.token) return;
       }
-      this.deck.el.currentTime = (seg.startMs ?? 0) / 1000;
+      this.deck.el.currentTime = this.startMsOf(seg) / 1000;
     } else if (t.kind === "seek") {
-      deck.el.currentTime = t.toMs / 1000;
+      deck.el.currentTime = (seg.startMs === null ? this.startMsOf(seg) : t.toMs) / 1000;
     }
     this.updateProgress();
     const el = this.deck.el;
@@ -239,7 +263,10 @@ export class Player {
       try {
         if (this.keepRecent() && seg.startMs === null && !audioStore.isBlocked(next)) {
           const size = await audioStore.fetchToCache(next).catch(() => 0);
-          if (size) await audioStore.rememberRecent(this.groupKey(seg), next, size);
+          if (size) {
+            await audioStore.rememberRecent(this.groupKey(seg), next, size);
+            await this.measureSpeech(next);
+          }
         }
         if (token !== this.token || this.other !== other) return;
         other.url = next;
@@ -260,7 +287,10 @@ export class Player {
       if (token !== this.token || audioStore.isBlocked(url) || audioStore.has(url)) continue;
       const seg = this.pass.find((s) => s.url === url)!;
       const size = await audioStore.fetchToCache(url).catch(() => 0);
-      if (size && token === this.token) await audioStore.rememberRecent(this.groupKey(seg), url, size);
+      if (size && token === this.token) {
+        await audioStore.rememberRecent(this.groupKey(seg), url, size);
+        void this.measureSpeech(url);
+      }
     }
   }
 
@@ -287,9 +317,11 @@ export class Player {
   /** Called often while playing; moves on when a timed verse reaches its end. */
   private onTick(): void {
     const seg = this.segment;
-    if (!seg || seg.endMs === null || this.state.status !== "playing" || this.advancing) return;
+    if (!seg || this.state.status !== "playing" || this.advancing) return;
+    const endMs = this.endMsOf(seg);
+    if (endMs === null) return;
     const el = this.deck.el;
-    if (el.currentTime * 1000 >= seg.endMs - END_EARLY_MS) void this.advance();
+    if (el.currentTime * 1000 >= endMs - END_EARLY_MS) void this.advance();
   }
 
   private onEnded(el: HTMLAudioElement): void {
