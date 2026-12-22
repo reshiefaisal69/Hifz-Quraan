@@ -43,16 +43,27 @@ async function purgeOldData() {
 async function stamped(res) {
   const headers = new Headers(res.headers);
   headers.set(STAMP, String(Date.now()));
-  return new Response(await res.clone().blob(), { status: res.status, statusText: res.statusText, headers });
+  return new Response(await res.blob(), { status: res.status, statusText: res.statusText, headers });
 }
 
-async function networkFirst(request, cacheName, fallback) {
-  const cache = await caches.open(cacheName);
+// The page gets the response as soon as it arrives; the copy is saved
+// afterwards (waitUntil), so pages and verses never wait for the cache.
+async function networkFirst(event, cacheName, fallback) {
+  const { request } = event;
   try {
     const res = await fetch(request);
-    if (res.ok) await cache.put(request, await stamped(res));
+    if (res.ok) {
+      const copy = res.clone();
+      event.waitUntil(
+        (async () => {
+          const cache = await caches.open(cacheName);
+          await cache.put(request, await stamped(copy));
+        })().catch(() => undefined),
+      );
+    }
     return res;
   } catch (err) {
+    const cache = await caches.open(cacheName);
     const hit = await cache.match(request);
     const at = Number(hit && hit.headers.get(STAMP));
     if (hit && at && Date.now() - at <= MAX_DATA_AGE_MS) return hit;
@@ -81,9 +92,9 @@ self.addEventListener("fetch", (event) => {
   if (url.origin !== self.location.origin) return;
   if (url.pathname === "/sw.js") return;
   if (request.mode === "navigate") {
-    event.respondWith(networkFirst(request, PAGES, "/offline.html"));
+    event.respondWith(networkFirst(event, PAGES, "/offline.html"));
   } else if (url.pathname.startsWith("/api/")) {
-    event.respondWith(networkFirst(request, DATA));
+    event.respondWith(networkFirst(event, DATA));
   } else if (url.pathname.startsWith("/_nuxt/") || /\.(?:woff2?|png|svg|webmanifest)$/.test(url.pathname)) {
     event.respondWith(cacheFirst(request));
   }

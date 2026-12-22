@@ -38,7 +38,10 @@ const translationIds = computed(() => {
   return ids;
 });
 const pages = useVersePages(toRef(props, "source"), translationIds);
-const bookmarked = computed(() => new Set(reading.value.bookmarks.map((b) => b.verseKey)));
+// Built from a string so that saving the last verse read (which changes the
+// reading state while you scroll) doesn't re-render every verse.
+const bookmarkKeys = computed(() => reading.value.bookmarks.map((b) => b.verseKey).join("|"));
+const bookmarked = computed(() => new Set(bookmarkKeys.value ? bookmarkKeys.value.split("|") : []));
 
 const nameOf = (key: string) => chapterMap.value.get(chapterOf(key))?.name_simple ?? "Surah";
 
@@ -111,6 +114,13 @@ const sentinel = ref<HTMLElement | null>(null);
 const root = ref<HTMLElement | null>(null);
 let moreObserver: IntersectionObserver | null = null;
 let readObserver: IntersectionObserver | null = null;
+let lastReadTimer: ReturnType<typeof setTimeout> | undefined;
+
+/** Saves the verse on screen once scrolling settles, not for every verse that passes by. */
+function rememberLastRead(key: string) {
+  clearTimeout(lastReadTimer);
+  lastReadTimer = setTimeout(() => updateReading((prev) => setLastRead(prev, key)), 700);
+}
 
 watch(sentinel, (el) => {
   moreObserver?.disconnect();
@@ -128,7 +138,7 @@ watch(
     readObserver = new IntersectionObserver(
       (entries) => {
         const key = entries.filter((e) => e.isIntersecting).map((e) => (e.target as HTMLElement).dataset.verseKey)[0];
-        if (key) updateReading((prev) => setLastRead(prev, key));
+        if (key) rememberLastRead(key);
       },
       { threshold: 0.6 },
     );
@@ -145,6 +155,7 @@ watch(currentVerseKey, (key) => {
 
 onMounted(() => void pages.start());
 onBeforeUnmount(() => {
+  clearTimeout(lastReadTimer);
   moreObserver?.disconnect();
   readObserver?.disconnect();
 });
