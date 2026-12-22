@@ -1,0 +1,22 @@
+[Unit]
+Description=Hifz Quraan speech server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=hifz
+Group=hifz
+EnvironmentFile=/etc/hifz-speech.env
+WorkingDirectory=/opt/hifz-speech
+# No access log: nothing about who recited what is written anywhere.
+ExecStart=/opt/hifz-speech/venv/bin/uvicorn app:app --host 127.0.0.1 --port 8000 --workers 1 --no-access-log
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/opt/hifz-speech
+
+[Install]
+WantedBy=multi-user.target

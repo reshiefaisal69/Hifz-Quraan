@@ -36,6 +36,8 @@ export interface Settings {
   reciteStrictness: ReciteStrictness;
   /** Recite from memory: show each word as it is recited (off: only mistakes show). */
   reciteShowWords: boolean;
+  /** Recite from memory: check each finished phrase again on the app's speech server. */
+  reciteServer: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -59,6 +61,7 @@ export const DEFAULT_SETTINGS: Settings = {
   reciteVibrate: true,
   reciteStrictness: "lenient",
   reciteShowWords: true,
+  reciteServer: true,
 };
 
 const THEMES: readonly Theme[] = ["light", "sepia", "dark", "system"];
@@ -119,6 +122,7 @@ export function sanitizeSettings(raw: unknown): Settings {
     reciteVibrate: typeof r.reciteVibrate === "boolean" ? r.reciteVibrate : d.reciteVibrate,
     reciteStrictness: oneOf(r.reciteStrictness, STRICTNESS, d.reciteStrictness),
     reciteShowWords: typeof r.reciteShowWords === "boolean" ? r.reciteShowWords : d.reciteShowWords,
+    reciteServer: typeof r.reciteServer === "boolean" ? r.reciteServer : d.reciteServer,
   };
 }
 

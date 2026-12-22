@@ -27,8 +27,9 @@ describe("sanitizeSettings", () => {
     expect(sanitizeSettings({ reciterKey: "../x" }).reciterKey).toBe(DEFAULT_SETTINGS.reciterKey);
   });
   it("keeps recite-from-memory choices and fixes bad ones", () => {
-    const s = sanitizeSettings({ reciteSound: false, reciteVibrate: "no", reciteStrictness: "strict", reciteShowWords: false });
-    expect(s).toMatchObject({ reciteSound: false, reciteVibrate: true, reciteStrictness: "strict", reciteShowWords: false });
+    const s = sanitizeSettings({ reciteSound: false, reciteVibrate: "no", reciteStrictness: "strict", reciteShowWords: false, reciteServer: false });
+    expect(s).toMatchObject({ reciteSound: false, reciteVibrate: true, reciteStrictness: "strict", reciteShowWords: false, reciteServer: false });
+    expect(sanitizeSettings({}).reciteServer).toBe(true);
     expect(sanitizeSettings({ reciteStrictness: "harsh" }).reciteStrictness).toBe("lenient");
   });
   it("allows repeating the selection until stopped", () => {

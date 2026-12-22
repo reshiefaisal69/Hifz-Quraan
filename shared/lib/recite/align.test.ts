@@ -39,7 +39,7 @@ describe("align", () => {
   it("finds an added word", () => {
     const a = align(IKHLAS.slice(0, 4), splitWords("قل هو الله العظيم احد"), { final: true });
     expect(a.words.every((w) => w.status === "correct")).toBe(true);
-    expect(a.extras).toEqual([{ after: 2, heard: "العظيم", tentative: false }]);
+    expect(a.extras).toEqual([{ after: 2, heard: "العظيم", tentative: false, heardIndex: 3 }]);
   });
 
   it("doesn't count going back to repeat a few words", () => {

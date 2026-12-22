@@ -10,6 +10,7 @@ import { browserFetcher, getTafsirs, getTranslations } from "#shared/lib/quran/a
 import type { TafsirResource, TranslationResource } from "#shared/lib/quran/types";
 import { RECITE_MODEL } from "#shared/lib/recite/model";
 import { checkModelSpeed, modelDownloaded, modelState, removeModel } from "~/utils/recite/recognizer";
+import { refreshSpeechServerStatus, speechServerState } from "~/utils/recite/serverCheck";
 
 const MAX_TRANSLATIONS = 5;
 const { settingsOpen, closeSettings } = useUi();
@@ -85,6 +86,7 @@ async function testSpeed() {
 watch(settingsOpen, async (open) => {
   if (open) {
     void refreshModel();
+    void refreshSpeechServerStatus();
     lastFocus = document.activeElement as HTMLElement | null;
     window.addEventListener("keydown", onKey);
     void loadLists();
@@ -232,10 +234,15 @@ const scripts = [
         </div>
       </div>
       <p class="muted small" style="margin-top: 0">Lenient forgives small slips inside a word. Tashkeel and tajweed aren't checked yet, only the words.</p>
+      <label v-if="speechServerState.status !== 'not-set-up'" class="check"><input type="checkbox" :checked="s.reciteServer" @change="set('reciteServer', ($event.target as HTMLInputElement).checked)"> Check again on the Hifz Quraan server (more accurate)</label>
+      <p v-if="speechServerState.status !== 'not-set-up'" class="muted small" style="margin-top: 0">
+        After each pause, what you recited is sent to the app's own server, checked by a bigger model and not kept.
+        <template v-if="speechServerState.status === 'unavailable'">The server isn't answering right now, so the model on this device is used.</template>
+      </p>
       <div class="field">
         <span>Speech model</span>
         <p class="small" style="margin: 0">
-          <template v-if="modelOnDevice">On this device. Your voice is checked here and never sent anywhere.</template>
+          <template v-if="modelOnDevice">On this device, for the words that appear as you recite.</template>
           <template v-else>Not downloaded yet (up to {{ RECITE_MODEL.sizeMb }} MB). It downloads the first time you recite.</template>
         </p>
         <div class="recite-buttons">

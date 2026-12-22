@@ -30,6 +30,8 @@ export interface ExtraWord {
   after: number;
   heard: string;
   tentative?: boolean;
+  /** Position of the added word among the heard words. */
+  heardIndex?: number;
 }
 
 export interface Alignment {
@@ -185,7 +187,7 @@ export function align(expected: ExpectedWord[], heard: string[], options: AlignO
       words[i - 1] = { status: "skipped" };
       i -= 1;
     } else {
-      if (!s.repeat) extras.unshift({ after: i - 1, heard: heard[j - 1]!, tentative: !options.final && j === m });
+      if (!s.repeat) extras.unshift({ after: i - 1, heard: heard[j - 1]!, tentative: !options.final && j === m, heardIndex: j - 1 });
       j -= 1;
     }
   }
