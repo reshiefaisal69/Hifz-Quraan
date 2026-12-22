@@ -1,0 +1,117 @@
+import { createLocalStore } from "./localStore";
+import { DEFAULT_TAFSIR_ID, DEFAULT_TRANSLATION_ID } from "../quran/constants";
+import { DEFAULT_RECITER_KEY, parseReciterKey } from "../audio/reciters";
+import type { ArabicScript } from "../quran/types";
+
+export type Theme = "light" | "sepia" | "dark" | "system";
+export type ReadingMode = "translation" | "reading";
+export type WordTooltip = "none" | "translation" | "transliteration" | "both";
+
+export interface Settings {
+  theme: Theme;
+  readingMode: ReadingMode;
+  script: ArabicScript;
+  arabicFontSize: number; // 1..10
+  translationFontSize: number; // 1..10
+  translationIds: number[];
+  showTransliteration: boolean;
+  wordByWordInline: { translation: boolean; transliteration: boolean };
+  wordTooltip: WordTooltip;
+  /** "qa:7", "qc:12" or "in:ar.alafasy" (see lib/audio/reciters.ts). */
+  reciterKey: string;
+  playbackRate: number;
+  verseRepeat: number;
+  /** Passes over the selection; 0 means repeat until stopped. */
+  rangeRepeat: number;
+  /** Keep the last few recitations played on this device. */
+  keepRecent: boolean;
+  autoScroll: boolean;
+  tafsirId: number;
+}
+
+export const DEFAULT_SETTINGS: Settings = {
+  theme: "system",
+  readingMode: "translation",
+  script: "uthmani",
+  arabicFontSize: 4,
+  translationFontSize: 3,
+  translationIds: [DEFAULT_TRANSLATION_ID],
+  showTransliteration: false,
+  wordByWordInline: { translation: false, transliteration: false },
+  wordTooltip: "translation",
+  reciterKey: DEFAULT_RECITER_KEY,
+  playbackRate: 1,
+  verseRepeat: 1,
+  rangeRepeat: 1,
+  keepRecent: true,
+  autoScroll: true,
+  tafsirId: DEFAULT_TAFSIR_ID,
+};
+
+const THEMES: readonly Theme[] = ["light", "sepia", "dark", "system"];
+const MODES: readonly ReadingMode[] = ["translation", "reading"];
+const SCRIPTS: readonly ArabicScript[] = ["uthmani", "indopak", "tajweed"];
+const TOOLTIPS: readonly WordTooltip[] = ["none", "translation", "transliteration", "both"];
+export const PLAYBACK_RATES = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2] as const;
+
+function oneOf<T>(value: unknown, allowed: readonly T[], fallback: T): T {
+  return allowed.includes(value as T) ? (value as T) : fallback;
+}
+
+function intIn(value: unknown, min: number, max: number, fallback: number): number {
+  return typeof value === "number" && Number.isInteger(value) && value >= min && value <= max ? value : fallback;
+}
+
+function positiveId(value: unknown, fallback: number): number {
+  return intIn(value, 1, 100000, fallback);
+}
+
+/** Settings saved by the first version stored a Quran.com recitation id. */
+function reciterKeyFrom(r: Record<string, unknown>, fallback: string): string {
+  if (parseReciterKey(r.reciterKey)) return r.reciterKey as string;
+  const legacy = intIn(r.recitationId, 1, 100000, 0);
+  return legacy ? `qa:${legacy}` : fallback;
+}
+
+/** Accepts anything read from storage and returns valid settings, keeping what's valid. */
+export function sanitizeSettings(raw: unknown): Settings {
+  const r = (typeof raw === "object" && raw !== null ? raw : {}) as Record<string, unknown>;
+  const d = DEFAULT_SETTINGS;
+  const ids = Array.isArray(r.translationIds)
+    ? [...new Set(r.translationIds.filter((x): x is number => typeof x === "number" && Number.isInteger(x) && x > 0))].slice(0, 5)
+    : d.translationIds;
+  const wbw = (typeof r.wordByWordInline === "object" && r.wordByWordInline !== null ? r.wordByWordInline : {}) as Record<string, unknown>;
+  return {
+    theme: oneOf(r.theme, THEMES, d.theme),
+    readingMode: oneOf(r.readingMode, MODES, d.readingMode),
+    script: oneOf(r.script, SCRIPTS, d.script),
+    arabicFontSize: intIn(r.arabicFontSize, 1, 10, d.arabicFontSize),
+    translationFontSize: intIn(r.translationFontSize, 1, 10, d.translationFontSize),
+    translationIds: ids,
+    showTransliteration: typeof r.showTransliteration === "boolean" ? r.showTransliteration : d.showTransliteration,
+    wordByWordInline: {
+      translation: typeof wbw.translation === "boolean" ? wbw.translation : d.wordByWordInline.translation,
+      transliteration: typeof wbw.transliteration === "boolean" ? wbw.transliteration : d.wordByWordInline.transliteration,
+    },
+    wordTooltip: oneOf(r.wordTooltip, TOOLTIPS, d.wordTooltip),
+    reciterKey: reciterKeyFrom(r, d.reciterKey),
+    playbackRate: oneOf(r.playbackRate, PLAYBACK_RATES as readonly number[], d.playbackRate),
+    verseRepeat: intIn(r.verseRepeat, 1, 50, d.verseRepeat),
+    rangeRepeat: intIn(r.rangeRepeat, 0, 50, d.rangeRepeat),
+    keepRecent: typeof r.keepRecent === "boolean" ? r.keepRecent : d.keepRecent,
+    autoScroll: typeof r.autoScroll === "boolean" ? r.autoScroll : d.autoScroll,
+    tafsirId: positiveId(r.tafsirId, d.tafsirId),
+  };
+}
+
+export const SETTINGS_KEY = "hifz-quraan:settings:v1";
+export const settingsStore = createLocalStore<Settings>(SETTINGS_KEY, DEFAULT_SETTINGS, sanitizeSettings);
+
+/** CSS font sizes for the 1..10 scale. */
+export function arabicFontRem(step: number): number {
+  return [1.4, 1.6, 1.8, 2.0, 2.3, 2.6, 3.0, 3.4, 3.9, 4.5][Math.min(10, Math.max(1, step)) - 1]!;
+}
+
+export function translationFontRem(step: number): number {
+  return [0.85, 0.95, 1.05, 1.15, 1.3, 1.45, 1.6, 1.8, 2.0, 2.3][Math.min(10, Math.max(1, step)) - 1]!;
+}

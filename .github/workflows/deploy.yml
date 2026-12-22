@@ -1,26 +1,35 @@
-# Deploys main to Vercel production, only after the CI checks pass.
+# Deploys to Vercel, only after the CI checks pass.
+#
+# - main deploys to production (hifz-quraan.vercel.app).
+# - develop is the sandbox: it deploys as a Vercel preview and gets a fixed
+#   address, hifz-quraan-develop.vercel.app by default, so new changes can be
+#   tried there before develop is merged into main. Like other previews, it is
+#   behind Vercel's sign-in unless Deployment Protection is turned off.
 #
 # Vercel's own GitHub link still builds preview deployments for pull requests
-# and other branches. vercel.json turns its automatic deploy off for main
-# only, so each merge is deployed once, by this workflow.
+# and other branches. vercel.json turns its automatic deploy off for main and
+# develop, so each push to them is deployed once, by this workflow. It also
+# sets the framework to Nuxt, so `vercel build` builds this app with Nitro's
+# Vercel preset whatever the project's dashboard setting says.
 #
 # Needs one repository secret: VERCEL_TOKEN (a Vercel access token).
-# The Vercel team and project come from repository variables VERCEL_SCOPE and
-# VERCEL_PROJECT when set, otherwise from the defaults below.
+# The Vercel team, project and sandbox address come from repository variables
+# VERCEL_SCOPE, VERCEL_PROJECT and VERCEL_SANDBOX_DOMAIN when set, otherwise
+# from the defaults below.
 name: Deploy to Vercel
 
 on:
   push:
-    branches: [main]
+    branches: [main, develop]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  # One production deploy at a time; a newer push waits rather than cancelling
+  # One deploy per branch at a time; a newer push waits rather than cancelling
   # a deploy that is halfway through.
-  group: vercel-production
+  group: vercel-${{ github.ref_name }}
   cancel-in-progress: false
 
 jobs:
@@ -29,15 +38,19 @@ jobs:
     uses: ./.github/workflows/ci.yml
 
   deploy:
-    name: Deploy production
+    name: Deploy ${{ github.ref_name == 'main' && 'production' || 'sandbox' }}
     needs: checks
+    # A manual run from any other branch deploys nothing.
+    if: github.ref_name == 'main' || github.ref_name == 'develop'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
       VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
       VERCEL_SCOPE: ${{ vars.VERCEL_SCOPE || 'reshie1' }}
       VERCEL_PROJECT: ${{ vars.VERCEL_PROJECT || 'hifz-quraan' }}
-      NEXT_TELEMETRY_DISABLED: "1"
+      SANDBOX_DOMAIN: ${{ vars.VERCEL_SANDBOX_DOMAIN || 'hifz-quraan-develop.vercel.app' }}
+      VERCEL_ENV: ${{ github.ref_name == 'main' && 'production' || 'preview' }}
+      NUXT_TELEMETRY_DISABLED: "1"
     steps:
       - name: Check the Vercel token is set
         run: |
@@ -56,13 +69,30 @@ jobs:
         run: npm install --global vercel@69
       - name: Link the Vercel project
         run: vercel link --yes --scope "$VERCEL_SCOPE" --project "$VERCEL_PROJECT"
-      - name: Pull production settings and environment variables
-        run: vercel pull --yes --environment=production
+      - name: Pull ${{ env.VERCEL_ENV }} settings and environment variables
+        run: vercel pull --yes --environment="$VERCEL_ENV"
       - name: Build
-        run: vercel build --prod
+        run: |
+          if [ "$VERCEL_ENV" = production ]; then
+            vercel build --prod
+          else
+            vercel build
+          fi
       - name: Deploy
         id: deploy
         run: |
-          url="$(vercel deploy --prebuilt --prod)"
+          if [ "$VERCEL_ENV" = production ]; then
+            url="$(vercel deploy --prebuilt --prod)"
+            echo "Deployed to production: $url" >> "$GITHUB_STEP_SUMMARY"
+          else
+            url="$(vercel deploy --prebuilt)"
+            echo "Deployed the sandbox preview: $url" >> "$GITHUB_STEP_SUMMARY"
+          fi
           echo "url=$url" >> "$GITHUB_OUTPUT"
-          echo "Deployed to production: $url" >> "$GITHUB_STEP_SUMMARY"
+      - name: Point the sandbox address at this deploy
+        if: env.VERCEL_ENV == 'preview'
+        env:
+          DEPLOY_URL: ${{ steps.deploy.outputs.url }}
+        run: |
+          vercel alias set "${DEPLOY_URL#https://}" "$SANDBOX_DOMAIN" --scope "$VERCEL_SCOPE"
+          echo "Sandbox: https://$SANDBOX_DOMAIN" >> "$GITHUB_STEP_SUMMARY"
