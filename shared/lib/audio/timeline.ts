@@ -83,14 +83,20 @@ export type Transition =
   /** Another file: switch to it (preloaded if possible) and start at `toMs`. */
   | { kind: "switch"; toMs: number };
 
-/** Gap below which two timed verses count as back to back. */
-const CONTIGUOUS_MS = 120;
+/**
+ * How far apart two timed verses in one file can be and still play straight
+ * through. Verse timings often leave a short gap (the reciter's breath) or
+ * overlap a little; seeking over either is what makes playback stutter.
+ */
+const MAX_GAP_MS = 1500;
+const MAX_OVERLAP_MS = 400;
 
 export function planTransition(from: Segment | null, to: Segment): Transition {
   const start = to.startMs ?? 0;
   if (!from || from.url !== to.url) return { kind: "switch", toMs: start };
-  if (from.endMs !== null && to.startMs !== null && to.startMs >= from.endMs - CONTIGUOUS_MS && to.startMs - from.endMs <= CONTIGUOUS_MS) {
-    return { kind: "continue" };
+  if (from.endMs !== null && to.startMs !== null && to.verseIndex !== from.verseIndex) {
+    const gap = to.startMs - from.endMs;
+    if (gap >= -MAX_OVERLAP_MS && gap <= MAX_GAP_MS) return { kind: "continue" };
   }
   return { kind: "seek", toMs: start };
 }
