@@ -118,6 +118,9 @@ describe("pages", () => {
     expect(html).toContain("Recite from memory");
     expect(html).toContain("Al-Fatihah");
     expect(res.headers.get("permissions-policy")).toContain("microphone=(self)");
+    // Cross-origin isolation, so the speech model can use several cores.
+    expect(res.headers.get("cross-origin-opener-policy")).toBe("same-origin");
+    expect(res.headers.get("cross-origin-embedder-policy")).toBe("credentialless");
     expect((await fetch(`${base}/recite/115`)).status).toBe(404);
   });
 

@@ -67,7 +67,13 @@ describe("planTransition", () => {
     const a = { ...seg(1), endMs: 5000 };
     const b = { ...seg(2), startMs: 5080 };
     expect(planTransition(a, b)).toEqual({ kind: "continue" });
-    expect(planTransition(a, { ...b, startMs: 5500 })).toEqual({ kind: "seek", toMs: 5500 });
+    expect(planTransition(a, { ...b, startMs: 5500 })).toEqual({ kind: "continue" });
+    expect(planTransition(a, { ...b, startMs: 7000 })).toEqual({ kind: "seek", toMs: 7000 });
+  });
+  it("keeps playing when timings overlap a little, instead of jumping back", () => {
+    const a = { ...seg(1), endMs: 5000 };
+    expect(planTransition(a, { ...seg(2), startMs: 4750 })).toEqual({ kind: "continue" });
+    expect(planTransition(a, { ...seg(2), startMs: 4000 })).toEqual({ kind: "seek", toMs: 4000 });
   });
 });
 

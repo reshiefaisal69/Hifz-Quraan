@@ -71,10 +71,11 @@ async function deleteModel() {
 }
 
 async function testSpeed() {
-  speed.value = modelOnDevice.value ? "Checking…" : `Downloading the speech model (about ${RECITE_MODEL.sizeMb} MB)…`;
+  speed.value = modelOnDevice.value ? "Checking…" : `Downloading the speech model (up to ${RECITE_MODEL.sizeMb} MB)…`;
   try {
     const r = await checkModelSpeed();
-    speed.value = `${(r.audioMs / 1000).toFixed(0)} s of recitation checked in ${(r.ms / 1000).toFixed(1)} s on this device (${r.device === "webgpu" ? "graphics chip" : "processor"}).`;
+    const where = r.device === "webgpu" ? "graphics chip" : r.manyCores ? "processor, several cores" : "processor, one core";
+    speed.value = `${(r.audioMs / 1000).toFixed(0)} s of recitation checked in ${(r.ms / 1000).toFixed(1)} s on this device (${where}).`;
   } catch (e) {
     speed.value = (e as Error).message;
   }
@@ -235,7 +236,7 @@ const scripts = [
         <span>Speech model</span>
         <p class="small" style="margin: 0">
           <template v-if="modelOnDevice">On this device. Your voice is checked here and never sent anywhere.</template>
-          <template v-else>Not downloaded yet (about {{ RECITE_MODEL.sizeMb }} MB). It downloads the first time you recite.</template>
+          <template v-else>Not downloaded yet (up to {{ RECITE_MODEL.sizeMb }} MB). It downloads the first time you recite.</template>
         </p>
         <div class="recite-buttons">
           <button type="button" class="btn outline" :disabled="modelState.status === 'loading'" @click="testSpeed">Test speed on this device</button>

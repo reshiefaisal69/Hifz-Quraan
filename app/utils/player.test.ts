@@ -60,8 +60,9 @@ class FakeAudio extends EventTarget {
     this.loads++;
     this.readyState = 0;
     queueMicrotask(() => {
-      this.readyState = 1;
+      this.readyState = 4;
       this.dispatchEvent(new Event("loadedmetadata"));
+      this.dispatchEvent(new Event("canplay"));
     });
   }
   async play() {
@@ -204,15 +205,50 @@ describe("Player with one file per verse", () => {
     expect(a!.src).toMatch(/\/5734\.mp3$/); // the free element now holds verse 22
   });
 
-  it("repeats a verse file from the start", async () => {
+  it("repeats a verse file from the other element, already at the start", async () => {
     const p = makePlayer();
     await p.play(req("in:ar.alafasy", 20, 20, 3));
-    const a = FakeAudio.all[0]!;
-    a.finish();
+    await flush();
+    const [a, b] = FakeAudio.all;
+    expect(b!.src).toBe(a!.src);
+    a!.finish();
     await flush();
     expect(p.state.progress).toMatchObject({ verseKey: "79:20", repeat: 2 });
-    expect(a.currentTime).toBe(0);
-    expect(a.paused).toBe(false);
+    expect(b!.currentTime).toBe(0);
+    expect(b!.paused).toBe(false);
+    expect(a!.paused).toBe(true);
+  });
+
+  it("while the screen is locked, keeps one element playing and moves it to the next verse", async () => {
+    let hidden = false;
+    const p = new Player({ createAudio: () => new FakeAudio() as unknown as HTMLAudioElement, keepRecent: () => false, isHidden: () => hidden });
+    await p.play(req("in:ar.alafasy", 20, 22));
+    await flush();
+    const [a, b] = FakeAudio.all;
+    hidden = true;
+    a!.finish();
+    await flush();
+    expect(p.state.progress?.verseKey).toBe("79:21");
+    expect(p.state.status).toBe("playing");
+    expect(a!.src).toMatch(/\/5733\.mp3$/);
+    expect(a!.paused).toBe(false);
+    expect(b!.paused).toBe(true);
+  });
+
+  it("falls back to the playing element when the other one isn't allowed to start", async () => {
+    const p = makePlayer();
+    await p.play(req("in:ar.alafasy", 20, 22));
+    await flush();
+    const [a, b] = FakeAudio.all;
+    b!.play = async () => {
+      throw new DOMException("not allowed", "NotAllowedError");
+    };
+    a!.finish();
+    await flush();
+    expect(p.state.progress?.verseKey).toBe("79:21");
+    expect(p.state.status).toBe("playing");
+    expect(a!.src).toMatch(/\/5733\.mp3$/);
+    expect(a!.paused).toBe(false);
   });
 
   it("next and previous move by verse, skipping repeats", async () => {
@@ -279,10 +315,13 @@ describe("Player skipping the silence in verse files", () => {
     const p = trimmedPlayer();
     await p.play(req("in:ar.alafasy", 20, 20, 2));
     const a = FakeAudio.all[0]!;
+    await flush();
     a.advanceTo(4.19);
     await flush();
     expect(p.state.progress).toMatchObject({ verseKey: "79:20", repeat: 2 });
-    expect(a.currentTime).toBe(0.6);
+    const b = FakeAudio.all[1]!;
+    expect(b.currentTime).toBe(0.6);
+    expect(b.paused).toBe(false);
   });
 
   it("plays whole files when a verse hasn't been measured", async () => {

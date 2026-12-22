@@ -98,8 +98,9 @@ button:disabled { opacity: .4; cursor: default; }
 .main { padding-bottom: calc(6rem + var(--dock-h)); min-height: 70vh; }
 
 /* Page changes: a short cross-fade, so moving around feels continuous. */
-.page-enter-active, .page-leave-active { transition: opacity .16s var(--ease); }
-.page-enter-from, .page-leave-to { opacity: 0; }
+/* The new page fades in; the old one leaves at once, so a tap never waits on an animation. */
+.page-enter-active { transition: opacity .12s var(--ease); }
+.page-enter-from { opacity: 0; }
 
 /* Header */
 .header {
@@ -251,6 +252,9 @@ button:disabled { opacity: .4; cursor: default; }
 }
 
 .verse { position: relative; padding: 1.1rem .75rem 1.4rem; margin-inline: -.75rem; border-radius: var(--radius); scroll-margin-top: 8rem; transition: background-color .35s var(--ease); }
+/* Verses off screen aren't laid out or painted until they come near, which keeps long surahs smooth. */
+.verse, .reading-page { content-visibility: auto; contain-intrinsic-size: auto 16rem; }
+.reading-page { contain-intrinsic-size: auto 48rem; }
 .verse + .verse::before { content: ""; position: absolute; top: 0; left: .75rem; right: .75rem; height: 1px; background: var(--border); transition: opacity .35s var(--ease); }
 .verse.is-active { background: var(--highlight); }
 .verse.is-active::before, .verse.is-active + .verse::before { opacity: 0; }
@@ -478,6 +482,14 @@ button:disabled { opacity: .4; cursor: default; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; }
 }
+
+/* Phones: blurring the page behind the header and player on every scroll frame
+   is slow there, so they get solid backgrounds; taps don't wait for a double tap. */
+@media (pointer: coarse) {
+  .header { backdrop-filter: none; -webkit-backdrop-filter: none; background: var(--bg); }
+  .dock { backdrop-filter: none; -webkit-backdrop-filter: none; background: var(--surface); }
+}
+button, a, [role="button"], select, input { touch-action: manipulation; }
 
 /* Recite from memory */
 .recite { max-width: var(--measure); margin-inline: auto; padding-bottom: 2rem; }

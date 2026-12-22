@@ -172,11 +172,13 @@ export async function removeModel(): Promise<void> {
  * Times a check of a few seconds of sound (a hum with some noise), to see how
  * fast this device runs the model.
  */
-export async function checkModelSpeed(seconds = 5): Promise<{ ms: number; audioMs: number; device: string }> {
+export async function checkModelSpeed(seconds = 5): Promise<{ ms: number; audioMs: number; device: string; manyCores: boolean }> {
   await loadModel();
   const audio = new Float32Array(16000 * seconds);
   for (let i = 0; i < audio.length; i++) audio[i] = 0.05 * Math.sin((2 * Math.PI * 150 * i) / 16000) + 0.01 * (Math.random() - 0.5);
   const started = performance.now();
   await transcribe(audio);
-  return { ms: Math.round(performance.now() - started), audioMs: seconds * 1000, device: state.device ?? "wasm" };
+  // Several processor cores can only be used when the page is cross-origin isolated.
+  const manyCores = typeof crossOriginIsolated !== "undefined" && crossOriginIsolated;
+  return { ms: Math.round(performance.now() - started), audioMs: seconds * 1000, device: state.device ?? "wasm", manyCores };
 }

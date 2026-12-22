@@ -22,7 +22,7 @@ the device for offline use.
 - Recite from memory: the verses are hidden, you recite aloud, and each word
   appears as you say it, with wrong, skipped and added words in red and an
   optional sound. A speech model trained on Quran recitation runs on the
-  device (downloaded once, about 97 MB), so your voice is never sent anywhere
+  device (downloaded once, up to 120 MB), so your voice is never sent anywhere
 - Memorise a passage: pick a surah, a verse range (for example 79:20-36) and a
   reciter, play each verse up to 20 times and the passage up to 20 times or
   until you stop, at 0.5x to 2x speed

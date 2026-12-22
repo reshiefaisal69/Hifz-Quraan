@@ -13,7 +13,7 @@ import { parseIntInRange } from "#shared/lib/quran/verseKey";
 import { TOTAL_CHAPTERS, VERSE_COUNTS } from "#shared/lib/quran/constants";
 import { makeExpected, type ExpectedWord } from "#shared/lib/recite/align";
 import { RECITE_MODEL } from "#shared/lib/recite/model";
-import { modelDownloaded, modelState } from "~/utils/recite/recognizer";
+import { loadModel, modelDownloaded, modelState } from "~/utils/recite/recognizer";
 import { useSettings } from "~/composables/useStores";
 
 const route = useRoute();
@@ -79,6 +79,8 @@ async function loadWords() {
 onMounted(async () => {
   void loadWords();
   downloaded.value = await modelDownloaded();
+  // Already on this device: start it now, so "Start reciting" is instant.
+  if (downloaded.value) loadModel().catch(() => undefined);
 });
 
 /** The verses, each with its words and their results. */
@@ -172,7 +174,7 @@ useHead(() => ({ title: chapter.value ? `Recite ${chapter.value.name_simple} fro
         You can change this in <button type="button" class="link-btn" @click="openSettings">Settings</button>.
       </p>
       <p v-if="downloaded === false" class="muted small">
-        The first time, the app downloads a speech model trained on Quran recitation (about {{ RECITE_MODEL.sizeMb }} MB, once).
+        The first time, the app downloads a speech model trained on Quran recitation (up to {{ RECITE_MODEL.sizeMb }} MB, once).
         It runs on this device, so your voice never leaves it. Wi-Fi is a good idea.
       </p>
       <p v-if="loadError" class="error small" role="alert">{{ loadError }} <button type="button" class="link-btn" @click="loadWords">Try again</button></p>

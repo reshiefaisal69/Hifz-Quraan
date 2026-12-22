@@ -10,7 +10,8 @@ import { useSettings } from "./useStores";
 
 let player: Player | null = null;
 
-function getPlayer(): Player {
+/** The player alone, for places that only need to play something (cheaper than usePlayer). */
+export function getPlayer(): Player {
   player ??= new Player({ keepRecent: () => settingsStore.get().keepRecent });
   return player;
 }

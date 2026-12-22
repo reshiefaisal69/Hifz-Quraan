@@ -8,6 +8,11 @@ const securityHeaders = {
   "Referrer-Policy": "strict-origin-when-cross-origin",
   // The microphone is used only by "Recite from memory", on this site only.
   "Permissions-Policy": "camera=(), microphone=(self), geolocation=()",
+  // Cross-origin isolation lets the speech model use several processor cores
+  // (WebAssembly threads), which makes checking a recitation much faster.
+  // "credentialless" keeps audio, fonts and API calls from other sites working.
+  "Cross-Origin-Opener-Policy": "same-origin",
+  "Cross-Origin-Embedder-Policy": "credentialless",
 };
 
 export default defineNuxtConfig({

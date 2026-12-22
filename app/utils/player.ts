@@ -11,7 +11,7 @@
 
 import { reactive, readonly } from "vue";
 import {
-  buildPass, clampRepeat, jumpVerse, nextDistinctUrl, nextPosition, planTransition, progressOf,
+  buildPass, clampRepeat, jumpVerse, nextPosition, planTransition, progressOf,
   type Position, type Progress, type RangePart, type RepeatSettings, type Segment,
 } from "#shared/lib/audio/timeline";
 import { resolveWordAudioUrl } from "#shared/lib/quran/audio";
@@ -58,6 +58,9 @@ interface Deck {
   url: string | null;
 }
 
+/** How long to wait for the next verse to have enough audio before playing it anyway. */
+const READY_WAIT_MS = 1500;
+
 export interface PlayerOptions {
   createAudio?: () => HTMLAudioElement;
   keepRecent?: () => boolean;
@@ -65,6 +68,8 @@ export interface PlayerOptions {
   speechBounds?: (url: string) => SpeechBounds | null | undefined;
   /** Measures a saved verse file's bounds. */
   measureSpeech?: (url: string) => Promise<unknown>;
+  /** True while the page is hidden (screen locked, another app in front). */
+  isHidden?: () => boolean;
 }
 
 export class Player {
@@ -94,8 +99,10 @@ export class Player {
   private readonly keepRecent: () => boolean;
   private readonly speechBounds: (url: string) => SpeechBounds | null | undefined;
   private readonly measureSpeech: (url: string) => Promise<unknown>;
+  private readonly isHidden: () => boolean;
 
   constructor(opts: PlayerOptions = {}) {
+    this.isHidden = opts.isHidden ?? (() => typeof document !== "undefined" && document.visibilityState === "hidden");
     this.createAudio = opts.createAudio ?? (() => new Audio());
     this.keepRecent = opts.keepRecent ?? (() => true);
     this.speechBounds = opts.speechBounds ?? speechBoundsOf;
@@ -221,16 +228,24 @@ export class Player {
   private async startSegment(prev: Segment | null, seg: Segment, token: number): Promise<void> {
     const t = planTransition(prev, seg);
     const deck = this.deck;
-    if (t.kind === "switch" || deck.url !== seg.url) {
-      const other = this.other;
-      if (other.url === seg.url && other.el.readyState >= 1) {
-        deck.el.pause();
-        this.cur = 1 - this.cur;
-      } else {
-        if (this.state.status !== "playing") this.state.status = "loading";
-        await this.load(deck, seg, token);
-        if (token !== this.token) return;
+    const other = this.other;
+    // The next file waits ready in the other element: start it, then stop
+    // this one, so there is no gap. Not while the screen is locked, though:
+    // phones may refuse to start a second element then, so the playing
+    // element moves on to the next file itself.
+    const repeatOfVerseFile = t.kind === "seek" && seg.startMs === null;
+    const needsOther = t.kind === "switch" || deck.url !== seg.url || repeatOfVerseFile;
+    if (needsOther && other.url === seg.url && other.el.readyState >= 1 && !this.isHidden()) {
+      if (await this.switchTo(seg, token)) {
+        this.afterStart(token);
+        return;
       }
+      if (token !== this.token) return;
+    }
+    if (t.kind === "switch" || deck.url !== seg.url) {
+      if (this.state.status !== "playing") this.state.status = "loading";
+      await this.load(deck, seg, token);
+      if (token !== this.token) return;
       this.deck.el.currentTime = this.startMsOf(seg) / 1000;
     } else if (t.kind === "seek") {
       deck.el.currentTime = (seg.startMs === null ? this.startMsOf(seg) : t.toMs) / 1000;
@@ -249,29 +264,81 @@ export class Player {
       }
     }
     if (token !== this.token) return;
+    this.afterStart(token);
+  }
+
+  private afterStart(token: number): void {
     this.state.status = "playing";
+    this.updateProgress();
     this.startWatch();
     void this.prepareAhead(token);
   }
 
-  /** Loads the next file into the idle deck and fetches a few more verse files. */
+  /** Starts the preloaded element at the segment and stops the current one. */
+  private async switchTo(seg: Segment, token: number): Promise<boolean> {
+    const from = this.deck;
+    const to = this.other;
+    if (to.el.readyState < 3) await waitForData(to.el, READY_WAIT_MS);
+    if (token !== this.token) return false;
+    const startMs = this.startMsOf(seg);
+    // The element was set to the verse's start when it was preloaded; seeking
+    // again would make it stop to buffer.
+    if (Math.abs(to.el.currentTime * 1000 - startMs) > 40) to.el.currentTime = startMs / 1000;
+    to.el.playbackRate = this.state.rate;
+    try {
+      await to.el.play();
+    } catch {
+      return false;
+    }
+    if (token !== this.token) {
+      to.el.pause();
+      return false;
+    }
+    this.cur = 1 - this.cur;
+    from.el.pause();
+    return true;
+  }
+
+  /** The next segment worth loading into the idle element. */
+  private nextToPrepare(): Segment | null {
+    const cur = this.segment;
+    if (!cur) return null;
+    let pos: Position | null = this.pos;
+    for (let steps = 0; steps <= this.pass.length; steps++) {
+      pos = nextPosition(pos, this.pass.length, this.repeat.rangeRepeat);
+      if (!pos) return null;
+      const s = this.pass[pos.index]!;
+      // Another file, or the same verse file again (a repeat plays from the
+      // other element instead of seeking back). Whole-surah files repeat by
+      // seeking, so they aren't loaded twice.
+      if (s.url !== cur.url || s.startMs === null) return s;
+    }
+    return null;
+  }
+
+  /** Loads the next file into the idle element, set to where it starts, and fetches a few more verse files. */
   private async prepareAhead(token: number): Promise<void> {
-    const next = nextDistinctUrl(this.pass, this.pos.index, this.repeat.rangeRepeat, this.pos.round);
-    if (next && this.other.url !== next) {
-      const seg = this.pass.find((s) => s.url === next)!;
-      const other = this.other;
+    const seg = this.nextToPrepare();
+    const other = this.other;
+    if (seg) {
       try {
-        if (this.keepRecent() && seg.startMs === null && !audioStore.isBlocked(next)) {
-          const size = await audioStore.fetchToCache(next).catch(() => 0);
+        if (this.keepRecent() && seg.startMs === null && !audioStore.isBlocked(seg.url)) {
+          const size = await audioStore.fetchToCache(seg.url).catch(() => 0);
           if (size) {
-            await audioStore.rememberRecent(this.groupKey(seg), next, size);
-            await this.measureSpeech(next);
+            await audioStore.rememberRecent(this.groupKey(seg), seg.url, size);
+            await this.measureSpeech(seg.url);
           }
         }
         if (token !== this.token || this.other !== other) return;
-        other.url = next;
-        other.el.src = await audioStore.playable(next);
-        other.el.load();
+        if (other.url !== seg.url) {
+          other.url = seg.url;
+          other.el.src = await audioStore.playable(seg.url);
+          other.el.playbackRate = this.state.rate;
+          await waitForMetadata(other.el);
+          if (token !== this.token || this.other !== other) return;
+        }
+        const startMs = this.startMsOf(seg);
+        if (Math.abs(other.el.currentTime * 1000 - startMs) > 40) other.el.currentTime = startMs / 1000;
       } catch {
         // Preloading is best effort.
       }
@@ -464,6 +531,7 @@ export class Player {
   private updateMediaSession(): void {
     if (typeof navigator === "undefined" || !("mediaSession" in navigator) || typeof MediaMetadata === "undefined") return;
     const p = this.state.progress;
+    navigator.mediaSession.playbackState = this.state.status === "paused" ? "paused" : "playing";
     navigator.mediaSession.metadata = new MediaMetadata({
       title: p ? `${this.state.label}, verse ${p.verseKey}` : this.state.label,
       artist: this.state.reciterName,
@@ -476,6 +544,22 @@ export class Player {
     ms.setActionHandler("nexttrack", () => this.next());
     ms.setActionHandler("stop", () => this.stop());
   }
+}
+
+/** Waits until the element has enough audio to play on, or the time runs out. */
+function waitForData(el: HTMLAudioElement, timeoutMs: number): Promise<void> {
+  if (el.readyState >= 3) return Promise.resolve();
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      el.removeEventListener("canplay", done);
+      el.removeEventListener("error", done);
+      resolve();
+    };
+    const timer = setTimeout(done, timeoutMs);
+    el.addEventListener("canplay", done);
+    el.addEventListener("error", done);
+  });
 }
 
 function waitForMetadata(el: HTMLAudioElement, timeoutMs = 30_000): Promise<void> {

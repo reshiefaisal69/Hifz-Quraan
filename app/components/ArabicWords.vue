@@ -3,10 +3,11 @@ import RichText from "./RichText";
 import type { Verse } from "#shared/lib/quran/types";
 import type { Settings } from "#shared/lib/store/settings";
 import { tooltipFor, verseArabicText, wordText } from "~/utils/verseText";
-import { usePlayer } from "~/composables/usePlayer";
+import { getPlayer } from "~/composables/usePlayer";
 
 defineProps<{ verse: Verse; settings: Settings }>();
-const { player } = usePlayer();
+// One of these per verse: take the player directly rather than usePlayer's extras.
+const player = getPlayer();
 </script>
 
 <template>
