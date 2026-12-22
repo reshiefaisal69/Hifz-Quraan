@@ -67,3 +67,14 @@ describe("htmlToText", () => {
     );
   });
 });
+
+describe("parseHtml performance", () => {
+  it("stays fast on hostile input", () => {
+    const inputs = ["<a " + "x=y ".repeat(20000), "<a" + " ".repeat(50000) + "b", "<".repeat(50000), "<p " + 'x="'.repeat(20000), "<!--" + "-".repeat(50000)];
+    for (const s of inputs) {
+      const start = Date.now();
+      parseHtml(s);
+      expect(Date.now() - start).toBeLessThan(500);
+    }
+  });
+});
