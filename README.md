@@ -22,7 +22,9 @@ the device for offline use.
 - Recite from memory: the verses are hidden, you recite aloud, and each word
   appears as you say it, with wrong, skipped and added words in red and an
   optional sound. A speech model trained on Quran recitation runs on the
-  device (downloaded once, up to 120 MB), so your voice is never sent anywhere
+  device (downloaded once, up to 120 MB). Optionally, each finished phrase is
+  checked again by a bigger Quran-trained model on your own speech server
+  (`speech-server/`, for example on Oracle Cloud's free Ampere server)
 - Memorise a passage: pick a surah, a verse range (for example 79:20-36) and a
   reciter, play each verse up to 20 times and the passage up to 20 times or
   until you stop, at 0.5x to 2x speed
@@ -108,7 +110,10 @@ for up to seven days, as the Quran Foundation terms allow.
 - `shared/lib/quran/` — API client, types, verse keys, navigation
 - `shared/lib/html/sanitize.ts` — allow-list parser for HTML from the API
   (translations, tafsir, tajweed); API HTML is never injected as raw HTML
-- `server/api/` — `/api/quran/*` and `/api/reciters`
+- `server/api/` — `/api/quran/*`, `/api/reciters`, and `/api/recite/*` (passes
+  finished phrases to the speech server)
+- `speech-server/` — the optional speech server (Python, faster-whisper) and
+  its setup for Oracle Cloud's free Ampere server; see its README
 - `server/lib/` — upstream client, OAuth token handling, proxy allowlist
 - `public/` — service worker, web app manifest, icons, offline page
 - `tests/` — fixtures, component tests and the integration test

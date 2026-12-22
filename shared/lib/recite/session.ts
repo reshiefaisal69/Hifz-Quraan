@@ -11,6 +11,15 @@ const WINDOW_WORDS = 120;
 /** Words of the next verse that must be heard before a verse is settled. */
 const SETTLE_AFTER = 2;
 
+export interface UpdateOptions {
+  /**
+   * The words still being said were heard by a quicker, less exact model, and
+   * a better check follows once the phrase ends: show them, but don't count
+   * mistakes in them yet.
+   */
+  liveIsTentative?: boolean;
+}
+
 export interface SessionView {
   words: WordResult[];
   extras: ExtraWord[];
@@ -53,7 +62,7 @@ export class ReciteSession {
    * Updates the result. `finished` are the texts of utterances that ended
    * (stable), `current` the text of the one still going on, if any.
    */
-  update(finished: string[], current: string | null, final = false): SessionView {
+  update(finished: string[], current: string | null, final = false, options: UpdateOptions = {}): SessionView {
     const stable = finished.flatMap(splitWords);
     const live = current ? splitWords(current) : [];
     let heard = [...stable, ...live];
@@ -70,6 +79,7 @@ export class ReciteSession {
 
     const window = this.expected.slice(start, start + WINDOW_WORDS);
     const a = align(window, heard, { strictness: this.strictness, final });
+    if (options.liveIsTentative && live.length) markLiveTentative(a, stableCount);
 
     // Settle verses that are fully reached when the next verse is under way.
     let settleTo = 0;
@@ -127,6 +137,18 @@ export class ReciteSession {
     });
     return { words, extras, next, newMistakes, complete: next === words.length && words.every((w) => !w.tentative) };
   }
+}
+
+/** Holds back judgement on words that only the live (quick) check has heard. */
+function markLiveTentative(a: ReturnType<typeof align>, stableCount: number): void {
+  let lastStable = -1;
+  a.heardEnd.forEach((end, i) => {
+    if (end >= 0 && end <= stableCount) lastStable = i;
+  });
+  a.words.forEach((w, i) => {
+    if (i > lastStable && (w.status === "wrong" || w.status === "skipped")) w.tentative = true;
+  });
+  for (const e of a.extras) if ((e.heardIndex ?? 0) >= stableCount) e.tentative = true;
 }
 
 function maxUpTo(values: number[], last: number): number {

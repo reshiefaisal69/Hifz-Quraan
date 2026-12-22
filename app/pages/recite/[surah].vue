@@ -14,6 +14,7 @@ import { TOTAL_CHAPTERS, VERSE_COUNTS } from "#shared/lib/quran/constants";
 import { makeExpected, type ExpectedWord } from "#shared/lib/recite/align";
 import { RECITE_MODEL } from "#shared/lib/recite/model";
 import { loadModel, modelDownloaded, modelState } from "~/utils/recite/recognizer";
+import { refreshSpeechServerStatus, speechServerState } from "~/utils/recite/serverCheck";
 import { useSettings } from "~/composables/useStores";
 
 const route = useRoute();
@@ -78,6 +79,7 @@ async function loadWords() {
 
 onMounted(async () => {
   void loadWords();
+  void refreshSpeechServerStatus();
   downloaded.value = await modelDownloaded();
   // Already on this device: start it now, so "Start reciting" is instant.
   if (downloaded.value) loadModel().catch(() => undefined);
@@ -175,7 +177,14 @@ useHead(() => ({ title: chapter.value ? `Recite ${chapter.value.name_simple} fro
       </p>
       <p v-if="downloaded === false" class="muted small">
         The first time, the app downloads a speech model trained on Quran recitation (up to {{ RECITE_MODEL.sizeMb }} MB, once).
-        It runs on this device, so your voice never leaves it. Wi-Fi is a good idea.
+        It runs on this device. Wi-Fi is a good idea.
+      </p>
+      <p class="muted small">
+        <template v-if="settings.reciteServer && speechServerState.status === 'available'">
+          After each pause, your recitation is also checked on the Hifz Quraan server by a bigger model, for accuracy. It isn't kept.
+          You can turn this off in Settings.
+        </template>
+        <template v-else>Your recitation is checked on this device and never leaves it.</template>
       </p>
       <p v-if="loadError" class="error small" role="alert">{{ loadError }} <button type="button" class="link-btn" @click="loadWords">Try again</button></p>
       <p v-if="state.error" class="error small" role="alert">{{ state.error }}</p>

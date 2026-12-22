@@ -26,6 +26,15 @@ function startUpstream(): Promise<number> {
       res.writeHead(status, { "Content-Type": "application/json" });
       res.end(JSON.stringify(body));
     };
+    // A stand-in for the speech server (speech-server/).
+    if (url.pathname === "/healthz") return send(200, { ok: true, model: "fake" });
+    if (url.pathname === "/v1/transcribe") {
+      if (req.headers.authorization !== "Bearer integration-speech-token") return send(401, { detail: "unauthorized" });
+      let bytes = 0;
+      req.on("data", (c: Buffer) => (bytes += c.length));
+      req.on("end", () => send(200, { text: "قل هو الله احد", ms: 5, bytes }));
+      return;
+    }
     const p = url.pathname.replace(/^\/api\/v4\//, "");
     if (p === "chapters") return send(200, { chapters });
     if (p === "juzs") return send(200, { juzs: [{ id: 1, juz_number: 1, verse_mapping: { "1": "1-7" }, first_verse_id: 1, last_verse_id: 7, verses_count: 7 }] });
@@ -61,7 +70,8 @@ beforeAll(async () => {
   const appPort = 4000 + Math.floor(Math.random() * 2000);
   base = `http://127.0.0.1:${appPort}`;
   app = spawn(process.execPath, [".output/server/index.mjs"], {
-    env: { ...process.env, PORT: String(appPort), HOST: "127.0.0.1", QURAN_API_BASE: `http://127.0.0.1:${upstreamPort}/api/v4`, QF_CLIENT_ID: "", QF_CLIENT_SECRET: "" },
+    env: { ...process.env, PORT: String(appPort), HOST: "127.0.0.1", QURAN_API_BASE: `http://127.0.0.1:${upstreamPort}/api/v4`, QF_CLIENT_ID: "", QF_CLIENT_SECRET: "",
+      SPEECH_SERVER_URL: `http://127.0.0.1:${upstreamPort}`, SPEECH_SERVER_TOKEN: "integration-speech-token" },
     stdio: ["ignore", "pipe", "pipe"],
   });
   await waitForApp(base, app);
@@ -122,6 +132,17 @@ describe("pages", () => {
     expect(res.headers.get("cross-origin-opener-policy")).toBe("same-origin");
     expect(res.headers.get("cross-origin-embedder-policy")).toBe("credentialless");
     expect((await fetch(`${base}/recite/115`)).status).toBe(404);
+  });
+
+  it("passes a finished phrase to the speech server with its token", async () => {
+    const status = await (await fetch(`${base}/api/recite/status`)).json();
+    expect(status).toEqual({ configured: true, available: true });
+    const res = await fetch(`${base}/api/recite/transcribe`, { method: "POST", body: new Uint8Array(32000), headers: { "Content-Type": "application/octet-stream" } });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ text: "قل هو الله احد", ms: 5 });
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    const tooLong = await fetch(`${base}/api/recite/transcribe`, { method: "POST", body: new Uint8Array(16000 * 2 * 31), headers: { "Content-Type": "application/octet-stream" } });
+    expect(tooLong.status).toBe(413);
   });
 
   it("returns 404 for things that don't exist", async () => {

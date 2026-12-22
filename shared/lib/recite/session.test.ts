@@ -61,6 +61,23 @@ describe("ReciteSession", () => {
     expect(s.update(["قل هو الرحمن احد"], null).words[2]).toEqual({ status: "correct" });
   });
 
+  it("doesn't count mistakes heard only by the live check when a better check follows", () => {
+    const s = new ReciteSession(IKHLAS);
+    const live = s.update(["قل هو الله احد"], "الرحمن الصمد", false, { liveIsTentative: true });
+    expect(live.words[4]).toMatchObject({ status: "wrong", tentative: true });
+    expect(live.newMistakes).toBe(0);
+    const checked = s.update(["قل هو الله احد", "الله الصمد"], null, false, { liveIsTentative: true });
+    expect(checked.words[4]).toEqual({ status: "correct" });
+    expect(checked.newMistakes).toBe(0);
+  });
+
+  it("still counts live mistakes when no better check follows", () => {
+    const s = new ReciteSession(IKHLAS);
+    const v = s.update(["قل هو الله احد"], "الرحمن الصمد لم", false);
+    expect(v.words[4]).toMatchObject({ status: "wrong" });
+    expect(v.words[4]!.tentative).toBeFalsy();
+  });
+
   it("handles a long passage quickly", () => {
     const long: ExpectedWord[] = [];
     for (let r = 0; r < 30; r++) long.push(...IKHLAS.map((w) => ({ ...w, verseKey: `${r}:${w.verseKey}` })));

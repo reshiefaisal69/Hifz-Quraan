@@ -8,6 +8,7 @@ import { VoiceDetector } from "#shared/lib/recite/vad";
 import { isBusy, loadModel, modelState, transcribe } from "~/utils/recite/recognizer";
 import { MicError, openMic, type Mic } from "~/utils/recite/mic";
 import { playMistakeSound, primeSound, vibrate } from "~/utils/recite/feedback";
+import { speechServerState, transcribeWithServer } from "~/utils/recite/serverCheck";
 import { useSettings } from "./useStores";
 
 export type RecitePhase = "setup" | "starting" | "listening" | "finishing" | "done";
@@ -71,7 +72,7 @@ export function useRecite(expected: () => ExpectedWord[]) {
       done.push(u);
     }
     const allDone = done.length === utterances.length;
-    const view: SessionView = session.update(done, allDone ? live : null, final && allDone);
+    const view: SessionView = session.update(done, allDone ? live : null, final && allDone, { liveIsTentative: useServer() });
     words.value = [...frozenWords, ...view.words];
     extras.value = [...frozenExtras, ...view.extras.map((e) => ({ ...e, after: e.after + base }))];
     next.value = base + view.next;
@@ -82,12 +83,24 @@ export function useRecite(expected: () => ExpectedWord[]) {
     if (view.complete && allDone && !vad.isSpeaking && state.phase === "listening") void finish();
   }
 
+  /** Finished phrases go to the speech server (more accurate) when it's on and reachable. */
+  const useServer = () => settings.value.reciteServer && speechServerState.status === "available";
+
+  /** The server's text, or the phone model's when the server can't help. */
+  async function checkPhrase(audio: Float32Array): Promise<string | null> {
+    if (useServer()) {
+      const text = await transcribeWithServer(audio);
+      if (text !== null) return text;
+    }
+    return transcribe(audio);
+  }
+
   function check(audio: Float32Array) {
     const gen = generation;
     const index = utterances.push(null) - 1;
     live = null;
     state.checking++;
-    transcribe(audio)
+    checkPhrase(audio)
       .then((text) => {
         if (gen !== generation) return;
         utterances[index] = text ?? "";
