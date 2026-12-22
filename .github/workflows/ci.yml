@@ -19,7 +19,7 @@ concurrency:
 
 env:
   NODE_VERSION: "24"
-  NEXT_TELEMETRY_DISABLED: "1"
+  NUXT_TELEMETRY_DISABLED: "1"
 
 jobs:
   lint:
@@ -34,6 +34,7 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
+      # npm ci also runs `nuxt prepare`, which writes the types typecheck needs.
       - run: npm ci
       - name: Lint
         run: npm run lint
@@ -68,17 +69,10 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
-      - name: Cache Next.js build cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: .next/cache
-          key: nextjs-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-${{ hashFiles('src/**', 'next.config.ts') }}
-          restore-keys: |
-            nextjs-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-
       - run: npm ci
       - name: Production build
         run: npm run build
-      # Starts the built app against a local fake of the Quran API, so it
-      # needs no network access and no keys.
+      # Starts the built app (.output/server) against a local fake of the
+      # Quran API, so it needs no network access and no keys.
       - name: Integration tests
         run: npx vitest run --config vitest.integration.config.ts
