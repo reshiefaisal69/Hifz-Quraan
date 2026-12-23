@@ -112,6 +112,11 @@ describe("pages", () => {
     expect(two).toContain('aria-label="Bismillah"');
   });
 
+  it("renders a search link in the loading state the browser starts with", async () => {
+    expect(await (await fetch(`${base}/search?q=mercy`)).text()).toContain("Searching…");
+    expect(await (await fetch(`${base}/search`)).text()).not.toContain("Searching…");
+  });
+
   it("renders surah info without scripts from the API", async () => {
     const html = await (await fetch(`${base}/surah/1/info`)).text();
     expect(html).toContain("The Opener of the Book.");
