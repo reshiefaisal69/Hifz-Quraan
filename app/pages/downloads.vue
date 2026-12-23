@@ -6,6 +6,7 @@ import { usePlayer } from "~/composables/usePlayer";
 import { useUi } from "~/composables/useUi";
 import { useSettings } from "~/composables/useStores";
 import { formatBytes, type DownloadEntry } from "#shared/lib/audio/store";
+import { introFor } from "#shared/lib/audio/intro";
 
 useHead({ title: "Downloads" });
 const { player } = usePlayer();
@@ -22,12 +23,14 @@ onMounted(async () => {
 
 function play(d: DownloadEntry) {
   player.setRate(settings.value.playbackRate);
+  const repeat = { verseRepeat: settings.value.verseRepeat, rangeRepeat: settings.value.rangeRepeat };
   void player.play({
     parts: [{ chapter: d.chapter, from: d.from, to: d.to }],
     label: `${d.chapterName} ${d.chapter}:${d.from}-${d.to}`,
     reciterKey: d.reciterKey,
     reciterName: d.reciterName,
-    repeat: { verseRepeat: settings.value.verseRepeat, rangeRepeat: settings.value.rangeRepeat },
+    repeat,
+    intro: introFor(settings.value.surahIntro, repeat),
   });
 }
 

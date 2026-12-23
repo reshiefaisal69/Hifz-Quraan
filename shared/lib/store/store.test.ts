@@ -32,6 +32,12 @@ describe("sanitizeSettings", () => {
     expect(sanitizeSettings({}).reciteServer).toBe(true);
     expect(sanitizeSettings({ reciteStrictness: "harsh" }).reciteStrictness).toBe("lenient");
   });
+  it("keeps the surah intro choices, on for listening and off for repeating by default", () => {
+    expect(sanitizeSettings({}).surahIntro).toEqual({ listen: { name: true, bismillah: true }, repeat: { name: false, bismillah: false } });
+    const s = sanitizeSettings({ surahIntro: { listen: { name: false, bismillah: "yes" }, repeat: { bismillah: true } } });
+    expect(s.surahIntro).toEqual({ listen: { name: false, bismillah: true }, repeat: { name: false, bismillah: true } });
+    expect(sanitizeSettings({ surahIntro: "on" }).surahIntro).toEqual(DEFAULT_SETTINGS.surahIntro);
+  });
   it("allows repeating the selection until stopped", () => {
     expect(sanitizeSettings({ rangeRepeat: 0 }).rangeRepeat).toBe(0);
     expect(sanitizeSettings({ verseRepeat: 0 }).verseRepeat).toBe(1);

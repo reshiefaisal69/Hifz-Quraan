@@ -123,6 +123,12 @@ function toggleTranslation(id: number) {
   });
 }
 
+/** Turns one part of the surah intro on or off, for normal listening or for repeating. */
+function setIntro(mode: keyof Settings["surahIntro"], part: "name" | "bismillah", on: boolean) {
+  const cur = s.value.surahIntro;
+  update({ surahIntro: { ...cur, [mode]: { ...cur[mode], [part]: on } } });
+}
+
 function set<K extends keyof Settings>(key: K, value: Settings[K]) {
   update({ [key]: value } as Partial<Settings>);
   if (key === "playbackRate") player.setRate(value as number);
@@ -234,6 +240,15 @@ const scripts = [
       <label class="check"><input type="checkbox" :checked="s.autoScroll" @change="set('autoScroll', ($event.target as HTMLInputElement).checked)"> Scroll to the verse being recited</label>
       <label class="check"><input type="checkbox" :checked="s.keepRecent" @change="set('keepRecent', ($event.target as HTMLInputElement).checked)"> Keep the last 3 recitations on this device</label>
       <p class="muted small" style="margin-top: 0">Replaying them then uses no data. Long surahs from whole-surah reciters are streamed instead; download them to keep them.</p>
+
+      <h3>Before a surah</h3>
+      <p class="muted small" style="margin-top: 0">When a surah plays from its first verse. Your device's voice says the name; Bismillah is in the reciter's voice. At-Tawbah has no Bismillah, and in Al-Fatihah it is the first verse.</p>
+      <span class="field-label">Normal listening</span>
+      <label class="check"><input type="checkbox" :checked="s.surahIntro.listen.name" @change="setIntro('listen', 'name', ($event.target as HTMLInputElement).checked)"> Say the surah's name and if it is Makki or Madani</label>
+      <label class="check"><input type="checkbox" :checked="s.surahIntro.listen.bismillah" @change="setIntro('listen', 'bismillah', ($event.target as HTMLInputElement).checked)"> Play Bismillah</label>
+      <span class="field-label">When verses or the passage repeat</span>
+      <label class="check"><input type="checkbox" :checked="s.surahIntro.repeat.name" @change="setIntro('repeat', 'name', ($event.target as HTMLInputElement).checked)"> Say the surah's name and if it is Makki or Madani</label>
+      <label class="check"><input type="checkbox" :checked="s.surahIntro.repeat.bismillah" @change="setIntro('repeat', 'bismillah', ($event.target as HTMLInputElement).checked)"> Play Bismillah</label>
 
       <h3>Recite from memory</h3>
       <label class="check"><input type="checkbox" :checked="s.reciteSound" @change="set('reciteSound', ($event.target as HTMLInputElement).checked)"> Play a short sound on a mistake</label>

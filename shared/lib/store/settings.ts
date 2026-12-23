@@ -2,6 +2,7 @@ import { createLocalStore } from "./localStore";
 import { DEFAULT_TAFSIR_ID, DEFAULT_TRANSLATION_ID } from "../quran/constants";
 import { DEFAULT_RECITER_KEY, parseReciterKey } from "../audio/reciters";
 import type { ArabicScript } from "../quran/types";
+import { DEFAULT_INTRO, type IntroOptions, type IntroSettings } from "../audio/intro";
 
 export type Theme = "light" | "sepia" | "dark" | "system";
 export type ReadingMode = "translation" | "reading";
@@ -26,6 +27,11 @@ export interface Settings {
   rangeRepeat: number;
   /** Keep the last few recitations played on this device. */
   keepRecent: boolean;
+  /**
+   * Before a surah played from its first verse: its name and Makki or Madani,
+   * and Bismillah. One choice for normal listening, one for repeating.
+   */
+  surahIntro: IntroSettings;
   autoScroll: boolean;
   tafsirId: number;
   /** Recite from memory: short sound on a mistake. */
@@ -55,6 +61,7 @@ export const DEFAULT_SETTINGS: Settings = {
   verseRepeat: 1,
   rangeRepeat: 1,
   keepRecent: true,
+  surahIntro: DEFAULT_INTRO,
   autoScroll: true,
   tafsirId: DEFAULT_TAFSIR_ID,
   reciteSound: true,
@@ -81,6 +88,19 @@ function intIn(value: unknown, min: number, max: number, fallback: number): numb
 
 function positiveId(value: unknown, fallback: number): number {
   return intIn(value, 1, 100000, fallback);
+}
+
+function introOptions(value: unknown, fallback: IntroOptions): IntroOptions {
+  const r = (typeof value === "object" && value !== null ? value : {}) as Record<string, unknown>;
+  return {
+    name: typeof r.name === "boolean" ? r.name : fallback.name,
+    bismillah: typeof r.bismillah === "boolean" ? r.bismillah : fallback.bismillah,
+  };
+}
+
+function introSettings(value: unknown): IntroSettings {
+  const r = (typeof value === "object" && value !== null ? value : {}) as Record<string, unknown>;
+  return { listen: introOptions(r.listen, DEFAULT_INTRO.listen), repeat: introOptions(r.repeat, DEFAULT_INTRO.repeat) };
 }
 
 /** Settings saved by the first version stored a Quran.com recitation id. */
@@ -116,6 +136,7 @@ export function sanitizeSettings(raw: unknown): Settings {
     verseRepeat: intIn(r.verseRepeat, 1, 50, d.verseRepeat),
     rangeRepeat: intIn(r.rangeRepeat, 0, 50, d.rangeRepeat),
     keepRecent: typeof r.keepRecent === "boolean" ? r.keepRecent : d.keepRecent,
+    surahIntro: introSettings(r.surahIntro),
     autoScroll: typeof r.autoScroll === "boolean" ? r.autoScroll : d.autoScroll,
     tafsirId: positiveId(r.tafsirId, d.tafsirId),
     reciteSound: typeof r.reciteSound === "boolean" ? r.reciteSound : d.reciteSound,

@@ -22,18 +22,18 @@ Saving happens while playing, from the same download, so playback starts at once
 
 ## Steps
 
-1. `playParts` adds the saved reciter, speed and repeats: `app/composables/usePlayer.ts:29`
+1. `playParts` adds the saved reciter, speed, repeats and surah intro: `app/composables/usePlayer.ts:34`
 2. `loadTrack` gets files and timings, or uses a download if the request fails: `app/utils/audioSources.ts:48`
-3. `buildPass` makes the play order: `app/utils/player.ts:285`
-4. `load` plays a saved file from the device, or plays a new one as it downloads and saves: `app/utils/player.ts:334`
-5. `advance` moves on, and `prepareAhead` readies the next file and keeps the next four downloading: `app/utils/player.ts:649`, `app/utils/player.ts:500`
+3. `buildPass` makes the play order, with the surah intro before a surah started from verse 1: `app/utils/player.ts:314`
+4. `load` plays a saved file from the device, or plays a new one as it downloads and saves: `app/utils/player.ts:381`. The surah's name is said by the device instead: `app/utils/player.ts:515`
+5. `advance` moves on, and `prepareAhead` readies the next file and keeps the next four downloading: `app/utils/player.ts:764`, `app/utils/player.ts:610`
 
 Downloading uses the same track, then records the files as a download: `app/utils/downloads.ts:34`
 
 ## If you change this
 
-- **Hits:** the downloads page, "Listen to those verses" after reciting (`app/pages/recite/[surah].vue:145`), and `app/utils/player.test.ts`
-- **Does not hit:** tapping one word, which has its own audio element: `app/utils/player.ts:758`
+- **Hits:** the downloads page, "Listen to those verses" after reciting (`app/pages/recite/[surah].vue:147`, which leaves the surah intro out), and `app/utils/player.test.ts`
+- **Does not hit:** tapping one word, which has its own audio element: `app/utils/player.ts:884`
 
 ## Surfaces
 

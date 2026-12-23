@@ -4,6 +4,7 @@
 
 import type { SurahTrack, TrackVerse } from "./tracks";
 import { versesInRange } from "./tracks";
+import { startsSurah, type IntroKind } from "./intro";
 
 export interface RangePart {
   chapter: number;
@@ -18,6 +19,20 @@ export interface Segment extends TrackVerse {
   repeat: number;
   /** Which pass over the whole range this is, from 1. */
   round: number;
+  /**
+   * Set on the intro before a surah: "name" has no audio (the device says
+   * the surah's name), "bismillah" plays the reciter's Bismillah. Both carry
+   * the verseKey and verseIndex of the surah's first verse, and play once
+   * per round however many times each verse repeats.
+   */
+  intro?: IntroKind;
+}
+
+/** What to put before each surah that a part starts from its first verse. */
+export interface IntroPlan {
+  name: boolean;
+  /** The reciter's Bismillah for a surah, or null for none. */
+  bismillah: (chapter: number) => TrackVerse | null;
 }
 
 export interface RepeatSettings {
@@ -36,14 +51,21 @@ export function clampRepeat(n: unknown, allowInfinite = false): number {
 }
 
 /** The segments for one pass over the range (rounds are applied by the player). */
-export function buildPass(tracks: SurahTrack[], parts: RangePart[], verseRepeat: number): Segment[] {
+export function buildPass(tracks: SurahTrack[], parts: RangePart[], verseRepeat: number, intro?: IntroPlan | null): Segment[] {
   const repeat = clampRepeat(verseRepeat);
   const out: Segment[] = [];
   let verseIndex = 0;
   for (const part of parts) {
     const track = tracks.find((t) => t.chapter === part.chapter);
     if (!track) continue;
-    for (const v of versesInRange(track, part.from, part.to)) {
+    const verses = versesInRange(track, part.from, part.to);
+    if (intro && verses.length && startsSurah(part)) {
+      const verseKey = `${part.chapter}:1`;
+      if (intro.name) out.push({ verseKey, url: "", startMs: null, endMs: null, verseIndex, repeat: 1, round: 1, intro: "name" });
+      const b = intro.bismillah(part.chapter);
+      if (b) out.push({ ...b, verseKey, verseIndex, repeat: 1, round: 1, intro: "bismillah" });
+    }
+    for (const v of verses) {
       for (let r = 1; r <= repeat; r++) out.push({ ...v, verseIndex, repeat: r, round: 1 });
       verseIndex++;
     }
@@ -66,12 +88,20 @@ export function nextPosition(pos: Position, passLength: number, rangeRepeat: num
   return null;
 }
 
-/** Index of the first play of the next (delta 1) or previous (delta -1) verse. */
+/**
+ * Index of the first play of the next (delta 1) or previous (delta -1) verse.
+ * Going forward into a new surah lands on its intro; from an intro, forward
+ * skips to the surah's first verse. Going back lands on the verse itself.
+ */
 export function jumpVerse(pass: Segment[], index: number, delta: 1 | -1): number | null {
   const current = pass[index];
   if (!current) return null;
-  const target = current.verseIndex + delta;
-  const i = pass.findIndex((s) => s.verseIndex === target);
+  if (current.intro && delta === 1) {
+    const i = pass.findIndex((s, j) => j > index && !s.intro && s.verseIndex === current.verseIndex);
+    return i === -1 ? null : i;
+  }
+  const target = current.intro ? current.verseIndex - 1 : current.verseIndex + delta;
+  const i = pass.findIndex((s) => s.verseIndex === target && (delta === 1 || !s.intro));
   return i === -1 ? null : i;
 }
 
@@ -94,7 +124,7 @@ const MAX_OVERLAP_MS = 400;
 export function planTransition(from: Segment | null, to: Segment): Transition {
   const start = to.startMs ?? 0;
   if (!from || from.url !== to.url) return { kind: "switch", toMs: start };
-  if (from.endMs !== null && to.startMs !== null && to.verseIndex !== from.verseIndex) {
+  if (from.endMs !== null && to.startMs !== null && (to.verseIndex !== from.verseIndex || from.intro)) {
     const gap = to.startMs - from.endMs;
     if (gap >= -MAX_OVERLAP_MS && gap <= MAX_GAP_MS) return { kind: "continue" };
   }
@@ -110,7 +140,7 @@ export function nextDistinctUrl(pass: Segment[], index: number, rangeRepeat: num
     pos = nextPosition(pos, pass.length, rangeRepeat);
     if (!pos) return null;
     const seg = pass[pos.index]!;
-    if (seg.url !== current.url) return seg.url;
+    if (seg.url && seg.url !== current.url) return seg.url;
   }
   return null;
 }
@@ -125,6 +155,8 @@ export interface Progress {
   round: number;
   /** 0 means "until stopped". */
   rounds: number;
+  /** Set while the surah's intro plays. */
+  intro: IntroKind | null;
 }
 
 export function progressOf(pass: Segment[], pos: Position, repeat: RepeatSettings): Progress | null {
@@ -139,5 +171,6 @@ export function progressOf(pass: Segment[], pos: Position, repeat: RepeatSetting
     repeats: clampRepeat(repeat.verseRepeat),
     round: pos.round,
     rounds: clampRepeat(repeat.rangeRepeat, true),
+    intro: seg.intro ?? null,
   };
 }

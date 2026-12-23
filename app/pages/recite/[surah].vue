@@ -144,7 +144,7 @@ function wordClass(w: Shown["words"][number], verseDone: boolean) {
 
 function listenToMistakes() {
   const parts = versesWithMistakes.value.map((v) => ({ chapter: id, from: v.number, to: v.number }));
-  if (parts.length) void playParts(parts, `${chapter.value?.name_simple ?? "Surah"}: verses to revise`);
+  if (parts.length) void playParts(parts, `${chapter.value?.name_simple ?? "Surah"}: verses to revise`, { intro: null });
 }
 
 const slow = computed(() => modelState.lastCheckMs !== null && modelState.lastAudioMs !== null && modelState.lastCheckMs > modelState.lastAudioMs * 1.2);

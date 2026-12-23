@@ -22,6 +22,7 @@ const { default: PlayerDock } = await import("~/components/PlayerDock.vue");
 const { default: MemoriseSheet } = await import("~/components/MemoriseSheet.vue");
 const { usePlayer } = await import("~/composables/usePlayer");
 const { useUi } = await import("~/composables/useUi");
+const { settingsStore } = await import("../../shared/lib/store/settings");
 
 describe("VerseCard", () => {
   const verse = makeVerse(1, 2, { translations: [{ resource_id: 20, resource_name: "Saheeh International", text: "All praise is due to Allah<sup foot_note=\"77\">1</sup>" }] });
@@ -85,6 +86,24 @@ describe("PlayerDock", () => {
     expect((w.find('[aria-label="Times to play the selection"]').element as HTMLSelectElement).value).toBe("0");
     expect(w.find('[aria-label="Pause"]').exists()).toBe(true);
   });
+
+  it("shows the surah intro while it plays", async () => {
+    const { player } = usePlayer();
+    Object.assign(player.state, {
+      status: "playing",
+      label: "Al-Mulk",
+      reciterName: "Mishary Rashid Alafasy",
+      announcing: "Surah Al-Mulk · Makki",
+      progress: { verseKey: "67:1", verse: 1, verses: 30, repeat: 1, repeats: 1, round: 1, rounds: 1, intro: "name" },
+      request: { parts: [{ chapter: 67, from: 1, to: 30 }], label: "x", reciterKey: "qa:7", reciterName: "x", repeat: { verseRepeat: 1, rangeRepeat: 1 } },
+    });
+    const w = mount(PlayerDock);
+    await nextTick();
+    expect(w.text()).toContain("Surah Al-Mulk · Makki");
+    Object.assign(player.state, { announcing: null, progress: { ...player.state.progress!, intro: "bismillah" } });
+    await nextTick();
+    expect(w.find(".dock-sub").text()).toBe("Bismillah");
+  });
 });
 
 describe("MemoriseSheet", () => {
@@ -117,5 +136,33 @@ describe("MemoriseSheet", () => {
     expect(w.text()).toContain("Save MP3");
     useUi().closeMemorise();
     w.unmount();
+  });
+
+  it("offers the surah intro for a passage from verse 1, with separate choices when repeating", async () => {
+    settingsStore.set({ ...settingsStore.get(), verseRepeat: 1, rangeRepeat: 1 });
+    const w = mount(MemoriseSheet, { attachTo: document.body });
+    useUi().openMemorise({ chapter: 67, from: 1, to: 30 });
+    await flushPromises();
+    const fieldset = () => w.find(".intro-choices");
+    expect(fieldset().find("legend").text()).toBe("Before the surah");
+    let boxes = fieldset().findAll("input");
+    expect(boxes.map((b) => (b.element as HTMLInputElement).checked)).toEqual([true, true]);
+
+    // Repeating: off by default, and turning one on is kept for repeating only.
+    await w.findAll("select")[3]!.setValue("3");
+    await nextTick();
+    expect(fieldset().find("legend").text()).toBe("Before the surah, when repeating");
+    boxes = fieldset().findAll("input");
+    expect(boxes.map((b) => (b.element as HTMLInputElement).checked)).toEqual([false, false]);
+    await boxes[1]!.setValue(true);
+    expect(settingsStore.get().surahIntro).toEqual({ listen: { name: true, bismillah: true }, repeat: { name: false, bismillah: true } });
+
+    // Not from verse 1: nothing to choose.
+    await w.findAll("select")[1]!.setValue("2");
+    await nextTick();
+    expect(fieldset().exists()).toBe(false);
+    useUi().closeMemorise();
+    w.unmount();
+    settingsStore.set({ ...settingsStore.get(), surahIntro: DEFAULT_SETTINGS.surahIntro });
   });
 });
