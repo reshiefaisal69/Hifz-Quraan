@@ -3,7 +3,7 @@ type: object
 description: Downloads and recently played files kept on the device
 universe: live
 status: verified
-verified: 2026-12-23 @ 692549a
+verified: 2026-12-23 @ 683a7f9
 entity: app/utils/audioStore.ts
 ---
 
@@ -19,7 +19,8 @@ The audio is in the browser's Cache Storage and a small index in localStorage sa
 
 - Rules, with no browser code: `shared/lib/audio/store.ts:39`. Storing: `app/utils/audioStore.ts:38`
 - Names: cache `hifz-audio-v1`, index `hifz-quraan:audio:v1`: `app/utils/audioStore.ts:11-12`
-- A host that blocks saving is remembered for the visit, and its audio streams instead: `app/utils/audioStore.ts:139`
+- Each file has one shared download at a time, joined by playing, fetching ahead and downloads; its bytes can be played before it is complete, and it is cancelled when nobody holds it: `app/utils/audioStore.ts:120`, `app/utils/audioStore.ts:211`
+- A host that blocks saving is remembered for the visit, and its audio streams instead: `app/utils/audioStore.ts:284`
 
 ## Connected to
 

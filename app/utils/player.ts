@@ -16,7 +16,8 @@ import {
 } from "#shared/lib/audio/timeline";
 import { resolveWordAudioUrl } from "#shared/lib/quran/audio";
 import { loadTrack } from "./audioSources";
-import { audioStore } from "./audioStore";
+import { audioStore, type SharedDownload } from "./audioStore";
+import { canStreamType, mediaSourceFor, type StreamSource } from "./streamSource";
 import { measureSpeechBounds, speechBoundsOf } from "./verseTrim";
 import type { SpeechBounds } from "#shared/lib/audio/silence";
 
@@ -45,10 +46,10 @@ export interface PlayerState {
   rate: number;
 }
 
-/** Surah files up to this size are saved first and then played, so replays need no data. */
-const SAVE_FIRST_MAX_BYTES = 8 * 1024 * 1024;
-/** How far ahead verse files are fetched. */
-const PREFETCH_AHEAD = 3;
+/** Surah files up to this size are saved while they play, so replays need no data. */
+const SAVE_MAX_BYTES = 8 * 1024 * 1024;
+/** How many verse files ahead are fetched and saved, so the next verses don't buffer. */
+const PREFETCH_AHEAD = 4;
 /** Stop a little before a verse's end time so the next verse doesn't start to sound. */
 const END_EARLY_MS = 25;
 
@@ -56,6 +57,8 @@ interface Deck {
   el: HTMLAudioElement;
   /** The original (not blob) URL loaded in this element. */
   url: string | null;
+  /** Stops whatever feeds this element (a download it plays as it arrives). */
+  release: (() => void) | null;
 }
 
 /** How long to wait for the next verse to have enough audio before playing it anyway. */
@@ -70,6 +73,10 @@ export interface PlayerOptions {
   measureSpeech?: (url: string) => Promise<unknown>;
   /** True while the page is hidden (screen locked, another app in front). */
   isHidden?: () => boolean;
+  /** Whether a file of this type can play while it downloads. */
+  canStream?: (type: string) => boolean;
+  /** Makes a source for an audio element that plays a download as it arrives. */
+  streamSource?: (d: SharedDownload, onFail: () => void) => StreamSource;
 }
 
 export class Player {
@@ -100,6 +107,12 @@ export class Player {
   private readonly speechBounds: (url: string) => SpeechBounds | null | undefined;
   private readonly measureSpeech: (url: string) => Promise<unknown>;
   private readonly isHidden: () => boolean;
+  private readonly canStream: (type: string) => boolean;
+  private readonly streamSource: (d: SharedDownload, onFail: () => void) => StreamSource;
+  /** Files being fetched ahead, and how to let each go. */
+  private ahead = new Map<string, () => void>();
+  /** Cancels the wait for the file being readied in the idle element. */
+  private preparing: AbortController | null = null;
 
   constructor(opts: PlayerOptions = {}) {
     this.isHidden = opts.isHidden ?? (() => typeof document !== "undefined" && document.visibilityState === "hidden");
@@ -107,6 +120,8 @@ export class Player {
     this.keepRecent = opts.keepRecent ?? (() => true);
     this.speechBounds = opts.speechBounds ?? speechBoundsOf;
     this.measureSpeech = opts.measureSpeech ?? measureSpeechBounds;
+    this.canStream = opts.canStream ?? canStreamType;
+    this.streamSource = opts.streamSource ?? mediaSourceFor;
   }
 
   /** Where a segment starts playing: its timing, or where the voice starts in a verse file. */
@@ -137,7 +152,7 @@ export class Player {
       el.addEventListener("error", () => this.onError(el));
       el.addEventListener("pause", () => this.onPauseEvent(el));
       el.addEventListener("play", () => this.onPlayEvent(el));
-      this.decks.push({ el, url: null });
+      this.decks.push({ el, url: null, release: null });
     }
   }
 
@@ -184,35 +199,96 @@ export class Player {
     Object.assign(this.state, { status: "error", error: message, loadingText: null });
   }
 
-  /** Loads a file into a deck and waits until it can seek. */
-  private async load(deck: Deck, seg: Segment, token: number): Promise<void> {
-    let src = await audioStore.playable(seg.url);
-    if (token !== this.token) return;
-    if (src === seg.url && this.keepRecent() && audioStore.available && !audioStore.isBlocked(seg.url)) {
-      const small = seg.startMs === null || (this.trackSize(seg) ?? Infinity) <= SAVE_FIRST_MAX_BYTES;
-      if (small) {
-        // Save first, then play from the device: replays need no data.
-        try {
-          const size = await audioStore.fetchToCache(seg.url, {
-            onProgress: seg.startMs !== null ? (loaded, total) => this.showSaving(loaded, total, token) : undefined,
-          });
-          if (token !== this.token) return;
-          await audioStore.rememberRecent(this.groupKey(seg), seg.url, size);
-          if (seg.startMs === null) await this.measureSpeech(seg.url);
-          src = await audioStore.playable(seg.url);
-        } catch {
-          // Can't save (no CORS, no space, offline): stream instead. A real
-          // network problem shows up when the file plays.
-        } finally {
-          if (token === this.token) this.state.loadingText = null;
-        }
-      }
-    }
-    if (token !== this.token) return;
-    deck.url = seg.url;
+  /** Puts a file in a deck, letting go of whatever fed the deck before. */
+  private setSource(deck: Deck, url: string, src: string, release: (() => void) | null = null): void {
+    deck.release?.();
+    deck.release = release;
+    deck.url = url;
     deck.el.src = src;
     deck.el.playbackRate = this.state.rate;
+  }
+
+  /** Whether this file should be kept on the device as it plays. */
+  private shouldSave(seg: Segment): boolean {
+    if (!this.keepRecent() || !audioStore.available || audioStore.isBlocked(seg.url)) return false;
+    return seg.startMs === null || (this.trackSize(seg) ?? Infinity) <= SAVE_MAX_BYTES;
+  }
+
+  /** Records a saved file as recent, and measures where the voice is in a verse file. */
+  private whenSaved(d: SharedDownload, seg: Segment): void {
+    const key = this.groupKey(seg);
+    d.saved.then(
+      async (size) => {
+        await audioStore.rememberRecent(key, seg.url, size);
+        if (seg.startMs === null) await this.measureSpeech(seg.url);
+      },
+      () => undefined,
+    );
+  }
+
+  /**
+   * Loads a file into a deck and waits until it can seek. A file that isn't on
+   * the device yet starts playing as soon as its first bytes arrive, while the
+   * same download saves it, so a repeat needs no new download.
+   */
+  private async load(deck: Deck, seg: Segment, token: number): Promise<void> {
+    const src = await audioStore.playable(seg.url);
+    if (token !== this.token) return;
+    if (src === seg.url && this.shouldSave(seg) && (await this.loadWhileSaving(deck, seg, token))) return;
+    if (token !== this.token) return;
+    this.setSource(deck, seg.url, src);
     await waitForMetadata(deck.el);
+  }
+
+  /** Plays a file from its download while it saves. False if it should just stream from its address. */
+  private async loadWhileSaving(deck: Deck, seg: Segment, token: number, stale = () => token !== this.token): Promise<boolean> {
+    const d = audioStore.download(seg.url);
+    const release = d.hold();
+    this.whenSaved(d, seg);
+    const unsubscribe = seg.startMs !== null ? d.subscribe(() => this.showSaving(d.loaded, d.total, token)) : () => undefined;
+    try {
+      await d.ready;
+    } catch {
+      // Can't save (no CORS, no space, offline): stream instead. A real
+      // network problem shows up when the file plays.
+      unsubscribe();
+      release();
+      return false;
+    }
+    if (stale()) {
+      unsubscribe();
+      release();
+      return true;
+    }
+    let stopFeed = () => {};
+    const letGo = () => {
+      unsubscribe();
+      stopFeed();
+      release();
+      if (token === this.token) this.state.loadingText = null;
+    };
+    if (!this.canStream(d.type)) {
+      // This browser can't play a download as it arrives: play the address
+      // and let the download save the file alongside.
+      this.setSource(deck, seg.url, seg.url, letGo);
+      await waitForMetadata(deck.el);
+      return true;
+    }
+    const source = this.streamSource(d, () => {
+      // The browser refused the bytes: play the file's own address from the same place.
+      if (deck.url !== seg.url || deck.release !== letGo) return;
+      const at = deck.el.currentTime;
+      const playing = !deck.el.paused;
+      deck.el.src = seg.url;
+      void waitForMetadata(deck.el).then(() => {
+        deck.el.currentTime = at;
+        if (playing) return deck.el.play();
+      }).catch(() => undefined);
+    });
+    stopFeed = source.stop;
+    this.setSource(deck, seg.url, source.src, letGo);
+    await waitForMetadata(deck.el, { reload: false });
+    return true;
   }
 
   private trackSize(seg: Segment): number | null {
@@ -220,7 +296,11 @@ export class Player {
   }
 
   private showSaving(loaded: number, total: number | null, token: number): void {
-    if (token !== this.token) return;
+    // Only while waiting to start: once playing, saving goes on quietly.
+    if (token !== this.token || this.state.status !== "loading") {
+      if (token === this.token && this.state.loadingText) this.state.loadingText = null;
+      return;
+    }
     const mb = (n: number) => (n / (1024 * 1024)).toFixed(1);
     this.state.loadingText = total ? `Saving to this device, ${mb(loaded)} of ${mb(total)} MB` : `Saving to this device, ${mb(loaded)} MB`;
   }
@@ -269,6 +349,7 @@ export class Player {
 
   private afterStart(token: number): void {
     this.state.status = "playing";
+    this.state.loadingText = null;
     this.updateProgress();
     this.startWatch();
     void this.prepareAhead(token);
@@ -318,47 +399,95 @@ export class Player {
 
   /** Loads the next file into the idle element, set to where it starts, and fetches a few more verse files. */
   private async prepareAhead(token: number): Promise<void> {
+    this.fetchAhead();
+    this.preparing?.abort();
+    const preparing = (this.preparing = new AbortController());
     const seg = this.nextToPrepare();
     const other = this.other;
-    if (seg) {
-      try {
-        if (this.keepRecent() && seg.startMs === null && !audioStore.isBlocked(seg.url)) {
-          const size = await audioStore.fetchToCache(seg.url).catch(() => 0);
-          if (size) {
-            await audioStore.rememberRecent(this.groupKey(seg), seg.url, size);
-            await this.measureSpeech(seg.url);
-          }
+    if (!seg) return;
+    // A newer play, switch or preparation makes this one stale.
+    const stale = () => token !== this.token || this.other !== other || preparing.signal.aborted;
+    try {
+      if (seg.startMs === null && this.shouldSave(seg)) {
+        // A verse file: wait until it is saved and measured, so the idle
+        // element can wait already set to where the voice starts.
+        const key = this.groupKey(seg);
+        const size = await audioStore.fetchToCache(seg.url, { signal: preparing.signal }).catch(() => 0);
+        if (size) {
+          await audioStore.rememberRecent(key, seg.url, size);
+          await this.measureSpeech(seg.url);
         }
-        if (token !== this.token || this.other !== other) return;
-        if (other.url !== seg.url) {
-          other.url = seg.url;
-          other.el.src = await audioStore.playable(seg.url);
-          other.el.playbackRate = this.state.rate;
+      }
+      if (stale()) return;
+      if (other.url !== seg.url) {
+        const src = await audioStore.playable(seg.url);
+        if (stale()) return;
+        if (src !== seg.url || !this.shouldSave(seg) || !(await this.loadWhileSaving(other, seg, token, stale))) {
+          if (stale()) return;
+          this.setSource(other, seg.url, src);
           await waitForMetadata(other.el);
-          if (token !== this.token || this.other !== other) return;
         }
-        const startMs = this.startMsOf(seg);
-        if (Math.abs(other.el.currentTime * 1000 - startMs) > 40) other.el.currentTime = startMs / 1000;
-      } catch {
-        // Preloading is best effort.
+        if (stale()) return;
+      }
+      const startMs = this.startMsOf(seg);
+      if (Math.abs(other.el.currentTime * 1000 - startMs) > 40) other.el.currentTime = startMs / 1000;
+    } catch {
+      // Preloading is best effort.
+    }
+  }
+
+  /** The next few verse files in play order (after the current one), not yet on the device. */
+  private filesAhead(): Segment[] {
+    const cur = this.segment;
+    if (!cur || !this.keepRecent()) return [];
+    const found = new Map<string, Segment>();
+    let pos: Position | null = this.pos;
+    for (let steps = 0; steps < this.pass.length && found.size < PREFETCH_AHEAD; steps++) {
+      pos = nextPosition(pos, this.pass.length, this.repeat.rangeRepeat);
+      if (!pos) break;
+      const s = this.pass[pos.index]!;
+      if (s.startMs !== null || s.url === cur.url || found.has(s.url)) continue;
+      if (audioStore.has(s.url) || !this.shouldSave(s)) continue;
+      found.set(s.url, s);
+    }
+    return [...found.values()];
+  }
+
+  /**
+   * Keeps the next few verse files downloading and saving, all at once, so
+   * the coming verses don't wait for the network. Files that are no longer
+   * coming up (after a jump or a new passage) are let go, which cancels their
+   * download if nothing else needs it.
+   */
+  private fetchAhead(): void {
+    const wanted = this.filesAhead();
+    const urls = new Set(wanted.map((s) => s.url));
+    for (const [url, release] of this.ahead) {
+      if (!urls.has(url)) {
+        release();
+        this.ahead.delete(url);
       }
     }
-    if (!this.keepRecent()) return;
-    // Fetch a few more verse files ahead (one file per verse reciters only).
-    const ahead = new Set<string>();
-    for (let i = this.pos.index + 1; i < this.pass.length && ahead.size < PREFETCH_AHEAD; i++) {
-      const s = this.pass[i]!;
-      if (s.startMs === null && s.url !== this.segment?.url) ahead.add(s.url);
+    for (const seg of wanted) {
+      if (this.ahead.has(seg.url)) continue;
+      const d = audioStore.download(seg.url);
+      const release = d.hold();
+      this.ahead.set(seg.url, release);
+      this.whenSaved(d, seg);
+      const done = () => {
+        if (this.ahead.get(seg.url) === release) this.ahead.delete(seg.url);
+        release();
+      };
+      d.saved.then(done, done);
     }
-    for (const url of ahead) {
-      if (token !== this.token || audioStore.isBlocked(url) || audioStore.has(url)) continue;
-      const seg = this.pass.find((s) => s.url === url)!;
-      const size = await audioStore.fetchToCache(url).catch(() => 0);
-      if (size && token === this.token) {
-        await audioStore.rememberRecent(this.groupKey(seg), url, size);
-        void this.measureSpeech(url);
-      }
-    }
+  }
+
+  /** Lets go of every file being fetched ahead. */
+  private stopFetchingAhead(): void {
+    this.preparing?.abort();
+    this.preparing = null;
+    for (const release of this.ahead.values()) release();
+    this.ahead.clear();
   }
 
   private updateProgress(): void {
@@ -511,8 +640,11 @@ export class Player {
 
   private stopAudio(): void {
     this.stopWatch();
+    this.stopFetchingAhead();
     for (const d of this.decks) {
       d.el.pause();
+      d.release?.();
+      d.release = null;
       d.el.removeAttribute("src");
       d.url = null;
     }
@@ -562,7 +694,8 @@ function waitForData(el: HTMLAudioElement, timeoutMs: number): Promise<void> {
   });
 }
 
-function waitForMetadata(el: HTMLAudioElement, timeoutMs = 30_000): Promise<void> {
+/** Waits for the file's length and format. `reload: false` for a MediaSource, which must not be loaded again. */
+function waitForMetadata(el: HTMLAudioElement, { timeoutMs = 30_000, reload = true }: { timeoutMs?: number; reload?: boolean } = {}): Promise<void> {
   if (el.readyState >= 1) return Promise.resolve();
   return new Promise((resolve, reject) => {
     const done = (ok: boolean) => {
@@ -577,6 +710,6 @@ function waitForMetadata(el: HTMLAudioElement, timeoutMs = 30_000): Promise<void
     const timer = setTimeout(() => done(false), timeoutMs);
     el.addEventListener("loadedmetadata", onMeta);
     el.addEventListener("error", onErr);
-    el.load();
+    if (reload) el.load();
   });
 }

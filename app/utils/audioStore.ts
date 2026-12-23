@@ -23,7 +23,7 @@ export class CorsBlockedError extends Error {
   }
 }
 
-const hasCaches = () => typeof caches !== "undefined" && typeof window !== "undefined";
+export const hasCaches = () => typeof caches !== "undefined" && typeof window !== "undefined";
 
 function readIndex(): AudioIndex {
   if (typeof window === "undefined") return EMPTY_INDEX;
@@ -40,7 +40,7 @@ class AudioStore {
   readonly index = shallowRef<AudioIndex>(EMPTY_INDEX);
   private objectUrls = new Map<string, string>();
   private blockedHosts = new Set<string>();
-  private inFlight = new Map<string, Promise<number>>();
+  private downloads = new Map<string, SharedDownload>();
   private started = false;
 
   start(): void {
@@ -111,54 +111,56 @@ class AudioStore {
     }
   }
 
-  /** Downloads a file into the cache if it isn't there yet. Returns its size in bytes. */
-  fetchToCache(url: string, opts: FetchOptions = {}): Promise<number> {
-    const pending = this.inFlight.get(url);
-    if (pending && !opts.onProgress) return pending;
-    const job = this.doFetch(url, opts).finally(() => this.inFlight.delete(url));
-    this.inFlight.set(url, job);
-    return job;
+  /**
+   * The one download of a file into the cache, started if needed. Playing,
+   * preloading and downloading all join the same download, so a file is never
+   * fetched twice at once. Whoever needs it calls `hold()`; when nobody holds an
+   * unfinished download any more, it is cancelled.
+   */
+  download(url: string): SharedDownload {
+    const known = this.downloads.get(url);
+    if (known) return known;
+    const d = new SharedDownload(url, (u) => this.isBlocked(u), (u) => this.blockedHosts.add(new URL(u).host));
+    this.downloads.set(url, d);
+    const forget = () => {
+      if (this.downloads.get(url) === d) this.downloads.delete(url);
+    };
+    d.saved.then(forget, forget);
+    return d;
   }
 
-  private async doFetch(url: string, { signal, onProgress }: FetchOptions): Promise<number> {
+  /** Downloads a file into the cache if it isn't there yet. Returns its size in bytes. */
+  async fetchToCache(url: string, { signal, onProgress }: FetchOptions = {}): Promise<number> {
     if (!hasCaches()) throw new Error("This browser can't store audio for offline use.");
-    const cache = await caches.open(CACHE_NAME);
-    const existing = await cache.match(url);
-    if (existing) {
-      const size = Number(existing.headers.get("content-length")) || (await existing.clone().blob()).size;
-      onProgress?.(size, size);
-      return size;
-    }
-    if (this.isBlocked(url)) throw new CorsBlockedError();
-    let res: Response;
-    try {
-      res = await fetch(url, { mode: "cors", credentials: "omit", signal });
-    } catch (e) {
-      if (signal?.aborted) throw e;
-      // A network error on a cross-origin request is usually missing CORS headers.
-      if (typeof navigator !== "undefined" && navigator.onLine !== false) this.blockedHosts.add(new URL(url).host);
-      throw new CorsBlockedError();
-    }
-    if (!res.ok) throw new Error(`The audio file couldn't be downloaded (${res.status}).`);
-    const total = Number(res.headers.get("content-length")) || null;
-    let blob: Blob;
-    if (res.body && onProgress) {
-      const reader = res.body.getReader();
-      const chunks: Uint8Array[] = [];
-      let loaded = 0;
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        chunks.push(value);
-        loaded += value.length;
-        onProgress(loaded, total);
+    if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+    if (!this.downloads.has(url)) {
+      const cache = await caches.open(CACHE_NAME);
+      const existing = await cache.match(url);
+      if (existing) {
+        const size = Number(existing.headers.get("content-length")) || (await existing.clone().blob()).size;
+        onProgress?.(size, size);
+        return size;
       }
-      blob = new Blob(chunks as BlobPart[], { type: res.headers.get("content-type") || "audio/mpeg" });
-    } else {
-      blob = await res.blob();
     }
-    await cache.put(url, new Response(blob, { headers: { "content-type": blob.type || "audio/mpeg", "content-length": String(blob.size) } }));
-    return blob.size;
+    const d = this.download(url);
+    const release = d.hold();
+    let reported = -1;
+    const unsubscribe = onProgress
+      ? d.subscribe(() => {
+          if (d.loaded === reported) return;
+          reported = d.loaded;
+          onProgress(d.loaded, d.total);
+        })
+      : () => undefined;
+    const onAbort = () => release();
+    signal?.addEventListener("abort", onAbort);
+    try {
+      return await (signal ? raceAbort(d.saved, signal) : d.saved);
+    } finally {
+      signal?.removeEventListener("abort", onAbort);
+      unsubscribe();
+      release();
+    }
   }
 
   /** Reads a stored file's bytes (for saving as MP3). */
@@ -199,6 +201,133 @@ class AudioStore {
       return null;
     }
   }
+}
+
+/**
+ * One file being fetched and saved. Its bytes are kept as they arrive, so the
+ * player can play them before the file is complete (see streamSource.ts), and
+ * once complete they are saved to the cache.
+ */
+export class SharedDownload {
+  readonly chunks: Uint8Array[] = [];
+  loaded = 0;
+  total: number | null = null;
+  type = "audio/mpeg";
+  /** All bytes have arrived (saving may still be going on). */
+  complete = false;
+  failure: unknown = null;
+  /** Resolves when the bytes start to arrive; rejects if the file can't be fetched. */
+  readonly ready: Promise<void>;
+  /** Resolves with the size once the file is in the cache. */
+  readonly saved: Promise<number>;
+  private listeners = new Set<() => void>();
+  private holders = 0;
+  private readonly abort = new AbortController();
+
+  constructor(
+    readonly url: string,
+    isBlocked: (url: string) => boolean,
+    markBlocked: (url: string) => void,
+  ) {
+    let markReady!: () => void;
+    let failReady!: (e: unknown) => void;
+    this.ready = new Promise<void>((resolve, reject) => {
+      markReady = resolve;
+      failReady = reject;
+    });
+    this.saved = this.run(isBlocked, markBlocked, markReady).catch((e: unknown) => {
+      this.failure = e;
+      failReady(e);
+      this.notify();
+      throw e;
+    });
+    // Nobody may be waiting on these; a failure is reported through `failure`.
+    this.ready.catch(() => undefined);
+    this.saved.catch(() => undefined);
+  }
+
+  /** Keeps the download going until the returned function is called. */
+  hold(): () => void {
+    this.holders++;
+    let held = true;
+    return () => {
+      if (!held) return;
+      held = false;
+      this.holders--;
+      if (this.holders <= 0 && !this.complete && !this.failure) this.abort.abort();
+    };
+  }
+
+  /** Calls `fn` whenever bytes arrive, the download completes or it fails. */
+  subscribe(fn: () => void): () => void {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  }
+
+  private notify(): void {
+    for (const fn of [...this.listeners]) fn();
+  }
+
+  private async run(isBlocked: (url: string) => boolean, markBlocked: (url: string) => void, markReady: () => void): Promise<number> {
+    if (!hasCaches()) throw new Error("This browser can't store audio for offline use.");
+    const signal = this.abort.signal;
+    const cache = await caches.open(CACHE_NAME);
+    let res = await cache.match(this.url);
+    const fromCache = Boolean(res);
+    if (!res) {
+      if (isBlocked(this.url)) throw new CorsBlockedError();
+      try {
+        res = await fetch(this.url, { mode: "cors", credentials: "omit", signal });
+      } catch (e) {
+        if (signal.aborted) throw e;
+        // A network error on a cross-origin request is usually missing CORS headers.
+        if (typeof navigator !== "undefined" && navigator.onLine !== false) markBlocked(this.url);
+        throw new CorsBlockedError();
+      }
+      if (!res.ok) throw new Error(`The audio file couldn't be downloaded (${res.status}).`);
+    }
+    this.total = Number(res.headers.get("content-length")) || null;
+    this.type = (res.headers.get("content-type") || "audio/mpeg").split(";")[0]!.trim() || "audio/mpeg";
+    markReady();
+    if (res.body) {
+      const reader = res.body.getReader();
+      const onAbort = () => void reader.cancel().catch(() => undefined);
+      signal.addEventListener("abort", onAbort);
+      try {
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (signal.aborted) throw new DOMException("Aborted", "AbortError");
+          if (done) break;
+          this.chunks.push(value);
+          this.loaded += value.length;
+          this.notify();
+        }
+      } finally {
+        signal.removeEventListener("abort", onAbort);
+      }
+    } else {
+      const bytes = new Uint8Array(await res.arrayBuffer());
+      this.chunks.push(bytes);
+      this.loaded = bytes.length;
+    }
+    const blob = new Blob(this.chunks as BlobPart[], { type: this.type });
+    this.complete = true;
+    this.notify();
+    if (!fromCache) {
+      await cache.put(this.url, new Response(blob, { headers: { "content-type": blob.type || "audio/mpeg", "content-length": String(blob.size) } }));
+    }
+    return blob.size;
+  }
+}
+
+/** Rejects as soon as the signal aborts, without waiting for the promise. */
+function raceAbort<T>(p: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(new DOMException("Aborted", "AbortError"));
+    if (signal.aborted) return onAbort();
+    signal.addEventListener("abort", onAbort, { once: true });
+    p.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
+  });
 }
 
 export const audioStore = new AudioStore();
