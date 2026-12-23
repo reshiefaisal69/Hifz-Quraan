@@ -9,7 +9,7 @@
 // skipped (see verseTrim.ts) so verses follow each other with a short breath
 // instead of a stop.
 
-import { reactive, readonly } from "vue";
+import { reactive, readonly, watch } from "vue";
 import {
   buildPass, clampRepeat, jumpVerse, nextPosition, planTransition, progressOf,
   type Position, type Progress, type RangePart, type RepeatSettings, type Segment,
@@ -81,6 +81,8 @@ export interface PlayerOptions {
   streamSource?: (d: SharedDownload, onFail: () => void) => StreamSource;
   /** Calls back when the page is hidden or shown again. */
   watchVisibility?: (onChange: () => void) => void;
+  /** Address of a silent loop to keep playing alongside (see `carrier`); null for none. */
+  carrierSrc?: () => string | null;
 }
 
 export class Player {
@@ -118,6 +120,19 @@ export class Player {
   private ahead = new Map<string, () => void>();
   /** Cancels the wait for the file being readied in the idle element. */
   private preparing: AbortController | null = null;
+  /**
+   * A silent loop that plays for as long as a recitation does. Chrome on
+   * Android treats audio of 5 seconds or less as a short sound with no lock
+   * screen controls, and verse files are often that short, with a reload
+   * between each. With the screen locked, that leaves nothing that counts as
+   * playing media, and the recitation goes quiet. The loop is one long piece
+   * of media that never stops between verses, so the phone keeps treating the
+   * page as playing.
+   */
+  private carrier: HTMLAudioElement | null = null;
+  /** True while the player itself pauses the loop, so its pause event isn't taken as the person's. */
+  private carrierPausing = false;
+  private readonly carrierSrc: () => string | null;
 
   constructor(opts: PlayerOptions = {}) {
     this.isHidden = opts.isHidden ?? (() => typeof document !== "undefined" && document.visibilityState === "hidden");
@@ -127,6 +142,7 @@ export class Player {
     this.measureSpeech = opts.measureSpeech ?? measureSpeechBounds;
     this.canStream = opts.canStream ?? canStreamType;
     this.streamSource = opts.streamSource ?? mediaSourceFor;
+    this.carrierSrc = opts.carrierSrc ?? silentLoopUrl;
     this.watchVisibility = opts.watchVisibility ?? ((onChange) => {
       if (typeof document !== "undefined") document.addEventListener("visibilitychange", onChange);
     });
@@ -165,6 +181,36 @@ export class Player {
     this.watchVisibility(() => {
       if (this.isHidden()) void this.leaveStreams();
     });
+    this.startCarrier();
+  }
+
+  private startCarrier(): void {
+    const src = this.carrierSrc();
+    if (!src) return;
+    const el = this.createAudio();
+    el.loop = true;
+    el.preload = "auto";
+    el.src = src;
+    el.addEventListener("pause", () => {
+      // Paused by the phone (a call, another app, a headset button): pause the recitation too.
+      if (!this.carrierPausing && this.state.status === "playing") this.toggle();
+    });
+    this.carrier = el;
+    // In step with the recitation. "sync" so the first play happens inside
+    // the tap that started the recitation, which browsers require.
+    watch(() => this.state.status, (status) => this.syncCarrier(status), { flush: "sync", immediate: true });
+  }
+
+  private syncCarrier(status: PlayerStatus): void {
+    const el = this.carrier;
+    if (!el) return;
+    if (status === "playing" || status === "loading") {
+      if (el.paused) el.play().catch(() => undefined);
+    } else if (!el.paused) {
+      this.carrierPausing = true;
+      el.pause();
+      this.carrierPausing = false;
+    }
   }
 
   /**
@@ -740,6 +786,36 @@ export class Player {
     ms.setActionHandler("nexttrack", () => this.next());
     ms.setActionHandler("stop", () => this.stop());
   }
+}
+
+let silentLoop: string | null | undefined;
+
+/** A 10-second silent WAV (8 kHz, 8-bit, mono), made once in the page. */
+function silentLoopUrl(): string | null {
+  if (silentLoop !== undefined) return silentLoop;
+  silentLoop = null;
+  if (typeof URL === "undefined" || typeof URL.createObjectURL !== "function" || typeof Blob === "undefined") return null;
+  const rate = 8000;
+  const samples = rate * 10;
+  const bytes = new Uint8Array(44 + samples);
+  const view = new DataView(bytes.buffer);
+  const text = (at: number, s: string) => [...s].forEach((c, i) => view.setUint8(at + i, c.charCodeAt(0)));
+  text(0, "RIFF");
+  view.setUint32(4, 36 + samples, true);
+  text(8, "WAVE");
+  text(12, "fmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true); // PCM
+  view.setUint16(22, 1, true); // mono
+  view.setUint32(24, rate, true);
+  view.setUint32(28, rate, true); // bytes per second
+  view.setUint16(32, 1, true); // block align
+  view.setUint16(34, 8, true); // bits per sample
+  text(36, "data");
+  view.setUint32(40, samples, true);
+  bytes.fill(128, 44); // 8-bit silence is the middle value
+  silentLoop = URL.createObjectURL(new Blob([bytes], { type: "audio/wav" }));
+  return silentLoop;
 }
 
 /** Waits until the element has enough audio to play on, or the time runs out. */

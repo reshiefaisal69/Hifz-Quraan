@@ -1,10 +1,12 @@
 {
+  "id": "/",
   "name": "Hifz Quraan",
   "short_name": "Hifz Quraan",
   "description": "Read, listen to and memorise the Quran, with offline recitations.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
+  "categories": ["books", "education"],
   "background_color": "#f4f6f3",
   "theme_color": "#14614e",
   "icons": [
