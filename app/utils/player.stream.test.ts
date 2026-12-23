@@ -151,8 +151,12 @@ const flush = async () => {
 };
 
 const streams: { url: string; stop: ReturnType<typeof vi.fn> }[] = [];
+let hidden = false;
+let visibilityChanged = () => {};
 function makePlayer(canStream = true) {
   return new Player({
+    isHidden: () => hidden,
+    watchVisibility: (fn) => void (visibilityChanged = fn),
     createAudio: () => new FakeAudio() as unknown as HTMLAudioElement,
     keepRecent: () => true,
     speechBounds: () => undefined,
@@ -186,6 +190,8 @@ const req = (reciterKey: string, from: number, to: number, verseRepeat = 1) => (
 });
 
 beforeEach(() => {
+  hidden = false;
+  visibilityChanged = () => {};
   FakeAudio.all = [];
   streams.length = 0;
   stored.clear();
@@ -299,5 +305,61 @@ describe("Fetching ahead", () => {
     await flush();
     for (const v of [21, 22, 23, 24]) expect(downloads.get(verseUrl(v))!.holds, `verse ${v}`).toBe(0);
     expect(downloads.get(verseUrl(41))!.holds).toBeGreaterThan(0);
+  });
+});
+
+describe("With the screen locked", () => {
+  it("plays a file that isn't saved yet from its address, and keeps saving it", async () => {
+    hidden = true;
+    const p = makePlayer();
+    await p.play(req("in:ar.alafasy", 20, 21));
+    const a = FakeAudio.all[0]!;
+    expect(p.state.status).toBe("playing");
+    expect(a.src).toBe(verseUrl(20));
+    expect(streams).toHaveLength(0);
+    expect(downloads.get(verseUrl(20))!.holds).toBe(1);
+  });
+
+  it("moves a surah playing from its download to the file's address at the same place when the screen locks", async () => {
+    const p = makePlayer();
+    await p.play(req("qc:3", 20, 22));
+    const el = FakeAudio.all[0]!;
+    expect(el.src).toBe(`blob:stream/${SURAH}`);
+    el.currentTime = 97.5;
+    hidden = true;
+    visibilityChanged();
+    await flush();
+    expect(streams[0]!.stop).toHaveBeenCalled();
+    expect(el.src).toBe(SURAH);
+    expect(el.currentTime).toBe(97.5);
+    expect(el.paused).toBe(false);
+    expect(p.state.status).toBe("playing");
+    expect(downloads.get(SURAH)!.holds).toBe(1); // still saving
+  });
+
+  it("moves to the saved copy when the download has finished", async () => {
+    const p = makePlayer();
+    await p.play(req("qc:3", 20, 22));
+    const el = FakeAudio.all[0]!;
+    downloads.get(SURAH)!.finish(1000);
+    await flush();
+    hidden = true;
+    visibilityChanged();
+    await flush();
+    expect(el.src).toBe(`blob:saved/${SURAH}`);
+    expect(p.state.status).toBe("playing");
+  });
+
+  it("leaves a paused surah paused", async () => {
+    const p = makePlayer();
+    await p.play(req("qc:3", 20, 22));
+    const el = FakeAudio.all[0]!;
+    p.toggle();
+    hidden = true;
+    visibilityChanged();
+    await flush();
+    expect(el.src).toBe(SURAH);
+    expect(el.paused).toBe(true);
+    expect(p.state.status).toBe("paused");
   });
 });

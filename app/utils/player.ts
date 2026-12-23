@@ -59,6 +59,8 @@ interface Deck {
   url: string | null;
   /** Stops whatever feeds this element (a download it plays as it arrives). */
   release: (() => void) | null;
+  /** Stops only the MediaSource feed, when the element plays a download as it arrives. */
+  stopStream: (() => void) | null;
 }
 
 /** How long to wait for the next verse to have enough audio before playing it anyway. */
@@ -77,6 +79,8 @@ export interface PlayerOptions {
   canStream?: (type: string) => boolean;
   /** Makes a source for an audio element that plays a download as it arrives. */
   streamSource?: (d: SharedDownload, onFail: () => void) => StreamSource;
+  /** Calls back when the page is hidden or shown again. */
+  watchVisibility?: (onChange: () => void) => void;
 }
 
 export class Player {
@@ -109,6 +113,7 @@ export class Player {
   private readonly isHidden: () => boolean;
   private readonly canStream: (type: string) => boolean;
   private readonly streamSource: (d: SharedDownload, onFail: () => void) => StreamSource;
+  private readonly watchVisibility: (onChange: () => void) => void;
   /** Files being fetched ahead, and how to let each go. */
   private ahead = new Map<string, () => void>();
   /** Cancels the wait for the file being readied in the idle element. */
@@ -122,6 +127,9 @@ export class Player {
     this.measureSpeech = opts.measureSpeech ?? measureSpeechBounds;
     this.canStream = opts.canStream ?? canStreamType;
     this.streamSource = opts.streamSource ?? mediaSourceFor;
+    this.watchVisibility = opts.watchVisibility ?? ((onChange) => {
+      if (typeof document !== "undefined") document.addEventListener("visibilitychange", onChange);
+    });
   }
 
   /** Where a segment starts playing: its timing, or where the voice starts in a verse file. */
@@ -152,7 +160,52 @@ export class Player {
       el.addEventListener("error", () => this.onError(el));
       el.addEventListener("pause", () => this.onPauseEvent(el));
       el.addEventListener("play", () => this.onPlayEvent(el));
-      this.decks.push({ el, url: null, release: null });
+      this.decks.push({ el, url: null, release: null, stopStream: null });
+    }
+    this.watchVisibility(() => {
+      if (this.isHidden()) void this.leaveStreams();
+    });
+  }
+
+  /**
+   * With the screen locked, Chrome on Android can keep a MediaSource "playing"
+   * without sound. So when the page is hidden, an element that plays a
+   * download as it arrives moves to the saved file, or the file's own
+   * address, at the same place. The download goes on saving.
+   */
+  private async leaveStreams(): Promise<void> {
+    for (const deck of this.decks) {
+      if (!deck.stopStream || !deck.url) continue;
+      const url = deck.url;
+      deck.stopStream();
+      deck.stopStream = null;
+      const src = await audioStore.playable(url);
+      if (deck.url !== url) continue;
+      await this.moveToFile(deck, src);
+    }
+  }
+
+  /** Points an element at another copy of the same file, keeping its place and whether it plays. */
+  private async moveToFile(deck: Deck, src: string): Promise<void> {
+    const el = deck.el;
+    const at = el.currentTime;
+    const playing = deck === this.deck && this.state.status === "playing";
+    const token = this.token;
+    const url = deck.url;
+    // The reload pauses the element; that isn't the person pausing.
+    const hold = playing && !this.advancing;
+    if (hold) this.advancing = true;
+    try {
+      el.src = src;
+      await waitForMetadata(el);
+      if (token !== this.token || deck.url !== url) return;
+      el.currentTime = at;
+      el.playbackRate = this.state.rate;
+      if (playing) await el.play();
+    } catch {
+      // A real problem shows up through the element's error event.
+    } finally {
+      if (hold) this.advancing = false;
     }
   }
 
@@ -200,9 +253,10 @@ export class Player {
   }
 
   /** Puts a file in a deck, letting go of whatever fed the deck before. */
-  private setSource(deck: Deck, url: string, src: string, release: (() => void) | null = null): void {
+  private setSource(deck: Deck, url: string, src: string, release: (() => void) | null = null, stopStream: (() => void) | null = null): void {
     deck.release?.();
     deck.release = release;
+    deck.stopStream = stopStream;
     deck.url = url;
     deck.el.src = src;
     deck.el.playbackRate = this.state.rate;
@@ -267,9 +321,10 @@ export class Player {
       release();
       if (token === this.token) this.state.loadingText = null;
     };
-    if (!this.canStream(d.type)) {
-      // This browser can't play a download as it arrives: play the address
-      // and let the download save the file alongside.
+    if (!this.canStream(d.type) || this.isHidden()) {
+      // This browser can't play a download as it arrives, or the screen is
+      // locked (see leaveStreams): play the address and let the download
+      // save the file alongside.
       this.setSource(deck, seg.url, seg.url, letGo);
       await waitForMetadata(deck.el);
       return true;
@@ -277,16 +332,14 @@ export class Player {
     const source = this.streamSource(d, () => {
       // The browser refused the bytes: play the file's own address from the same place.
       if (deck.url !== seg.url || deck.release !== letGo) return;
-      const at = deck.el.currentTime;
-      const playing = !deck.el.paused;
-      deck.el.src = seg.url;
-      void waitForMetadata(deck.el).then(() => {
-        deck.el.currentTime = at;
-        if (playing) return deck.el.play();
-      }).catch(() => undefined);
+      deck.stopStream = null;
+      void this.moveToFile(deck, seg.url);
     });
     stopFeed = source.stop;
-    this.setSource(deck, seg.url, source.src, letGo);
+    this.setSource(deck, seg.url, source.src, letGo, () => {
+      stopFeed();
+      stopFeed = () => {};
+    });
     await waitForMetadata(deck.el, { reload: false });
     return true;
   }
@@ -535,6 +588,7 @@ export class Player {
     if (el === this.deck.el && this.state.status === "playing" && !this.advancing && !el.ended) {
       this.state.status = "paused";
       this.stopWatch();
+      this.updatePlaybackState();
     }
   }
 
@@ -542,6 +596,7 @@ export class Player {
     if (el === this.deck.el && this.state.status === "paused") {
       this.state.status = "playing";
       this.startWatch();
+      this.updatePlaybackState();
     }
   }
 
@@ -575,12 +630,14 @@ export class Player {
       el.pause();
       this.state.status = "paused";
       this.stopWatch();
+      this.updatePlaybackState();
     } else if (this.state.status === "paused") {
       el.playbackRate = this.state.rate;
       el.play().then(
         () => {
           this.state.status = "playing";
           this.startWatch();
+          this.updatePlaybackState();
         },
         () => this.fail("Couldn't resume playback."),
       );
@@ -645,6 +702,7 @@ export class Player {
       d.el.pause();
       d.release?.();
       d.release = null;
+      d.stopStream = null;
       d.el.removeAttribute("src");
       d.url = null;
     }
@@ -658,6 +716,12 @@ export class Player {
     this.word ??= this.createAudio();
     this.word.src = url;
     this.word.play().catch(() => undefined);
+  }
+
+  /** Tells the lock screen whether it is playing or paused. */
+  private updatePlaybackState(): void {
+    if (typeof navigator === "undefined" || !("mediaSession" in navigator)) return;
+    navigator.mediaSession.playbackState = this.state.status === "paused" ? "paused" : "playing";
   }
 
   private updateMediaSession(): void {
