@@ -3,7 +3,7 @@ type: object
 description: The one player that runs across all pages
 universe: live
 status: verified
-verified: 2026-12-23 @ 2c7b99e
+verified: 2026-12-23 @ a642c38
 entity: app/utils/player.ts
 ---
 
@@ -13,16 +13,17 @@ Plays a passage with repeats and as little gap as possible. There is one for the
 
 ## Why this shape
 
-Two audio elements take turns: one plays while the other loads the next file. While the screen is locked, the element that is playing moves on by itself, because phones may refuse to start a second one: `app/utils/player.ts:365-371`
+Two audio elements take turns: one plays while the other loads the next file. While the screen is locked, the element that is playing moves on by itself, because phones may refuse to start a second one: `app/utils/player.ts:411-417`
 
 ## Shape
 
 - One shared player: `app/composables/usePlayer.ts:14`. `playParts` applies the saved reciter, speed and repeats: `app/composables/usePlayer.ts:29`
-- A new play cancels the old one with a token: `app/utils/player.ts:229`
-- Skips silence around verse files: `app/utils/player.ts:136-143`, measured by `app/utils/verseTrim.ts:23`
-- With "keep recent" on, a file not yet on the device plays from its download as the bytes arrive (a MediaSource), and the same download saves it: `app/utils/player.ts:298`, `app/utils/streamSource.ts:31`. Without MediaSource it plays the address while the download saves alongside, so that file is fetched twice. Surah files with timings are saved only up to 8 MB: `app/utils/player.ts:266-269`
-- The first time a verse file plays, its silence isn't skipped yet: it is measured once saved. The next four verse files download at once, and are cancelled when a jump means they are no longer coming up: `app/utils/player.ts:515`
-- With the screen locked, nothing plays from a MediaSource: Chrome on Android can keep one "playing" without sound. When the page is hidden, a streaming element moves to the saved file or the address at the same place, and new files play from the address while they save: `app/utils/player.ts:176`, `app/utils/player.ts:189`
+- A new play cancels the old one with a token: `app/utils/player.ts:275`
+- Skips silence around verse files: `app/utils/player.ts:152-159`, measured by `app/utils/verseTrim.ts:23`
+- With "keep recent" on, a file not yet on the device plays from its download as the bytes arrive (a MediaSource), and the same download saves it: `app/utils/player.ts:344`, `app/utils/streamSource.ts:31`. Without MediaSource it plays the address while the download saves alongside, so that file is fetched twice. Surah files with timings are saved only up to 8 MB: `app/utils/player.ts:312-315`
+- The first time a verse file plays, its silence isn't skipped yet: it is measured once saved. The next four verse files download at once, and are cancelled when a jump means they are no longer coming up: `app/utils/player.ts:561`
+- With the screen locked, nothing plays from a MediaSource: Chrome on Android can keep one "playing" without sound. When the page is hidden, a streaming element moves to the saved file or the address at the same place, and new files play from the address while they save: `app/utils/player.ts:222`, `app/utils/player.ts:235`
+- A silent 10-second loop plays alongside the recitation, in step with play and pause, so a locked Android phone keeps treating the page as playing media (Chrome counts audio of 5 seconds or less as a short sound, and verse files are often that short). A pause of the loop by the phone pauses the recitation: `app/utils/player.ts:187`
 
 ## Connected to
 
@@ -33,8 +34,8 @@ Two audio elements take turns: one plays while the other loads the next file. Wh
 
 - **Hits:**
   - `PlayerState`: the player dock, the reader's highlighted verse and `usePlayer`
-  - Saving while playing: which files offline audio keeps as recent, `app/utils/player.ts:272`
-  - Lock-screen controls and their playing or paused state: `app/utils/player.ts:722`, `app/utils/player.ts:727`
+  - Saving while playing: which files offline audio keeps as recent, `app/utils/player.ts:318`
+  - Lock-screen controls and their playing or paused state: `app/utils/player.ts:768`, `app/utils/player.ts:773`
 - **Does not hit:** the service worker, which leaves audio alone: `public/sw.js:7`
 
 ## Surfaces

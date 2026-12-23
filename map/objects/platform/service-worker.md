@@ -3,7 +3,7 @@ type: object
 description: Opening and reading the app with no connection
 universe: live
 status: verified
-verified: 2026-12-23 @ 692549a
+verified: 2026-12-23 @ a642c38
 entity: public/sw.js
 ---
 
@@ -19,8 +19,9 @@ Pages and data come from the network first, with a saved copy as the fallback. C
 
 - Cache names and the seven-day limit: `public/sw.js:9-15`
 - What is handled and how: `public/sw.js:88-101`
-- Registered in `app/plugins/client-setup.client.ts:25`, but not in development
-- `/sw.js` is always checked for a newer version: `nuxt.config.ts:51`
+- Registered in `app/plugins/client-setup.client.ts:30`, but not in development
+- `/sw.js` is always checked for a newer version: `nuxt.config.ts:53`
+- Installing the app: the manifest is fetched with credentials, so a Vercel preview behind sign-in can read it (`nuxt.config.ts:43`). The browser's install offer is kept from start-up (`app/plugins/client-setup.client.ts:13`, `app/composables/useInstall.ts:20`) for the button in Settings, "App on this device": `app/components/SettingsDrawer.vue:215`
 
 ## Connected to
 
