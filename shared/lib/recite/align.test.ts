@@ -76,6 +76,21 @@ describe("align", () => {
     expect(statuses(IKHLAS.slice(0, 4), "قل هوالله احد", true, "strict")).toEqual(Array(4).fill("correct"));
   });
 
+  it("accepts words heard with the space in the wrong place, but not wrong letters", () => {
+    const v = IKHLAS.slice(0, 4);
+    // What the speech server's model wrote for a correct recitation of 112:1.
+    expect(statuses(v, "قُلْهُ وَاللَّهُ أَحَدٌ")).toEqual(Array(4).fill("correct"));
+    expect(statuses(v, "قُلْهُ وَاللَّهُ أَحَدٌ", true, "strict")).toEqual(Array(4).fill("correct"));
+    expect(countMistakes(align(v, splitWords("قُلْهُ وَاللَّهُ أَحَدٌ"), { final: true }))).toBe(0);
+    // Three words run together.
+    expect(statuses(v, "قلهوالله احد", true, "strict")).toEqual(Array(4).fill("correct"));
+    expect(statuses(v, "قلهوالرحمن احد")).not.toEqual(Array(4).fill("correct"));
+    expect(statuses(v, "قله الله احد")).toContain("skipped");
+    expect(statuses(v, "قله والرحمن احد")).not.toEqual(Array(4).fill("correct"));
+    // Not across verses (ٱلصَّمَدُ ends 112:2, لَمْ starts 112:3): verses are settled one at a time.
+    expect(statuses(IKHLAS.slice(5, 8), "الصمدل م يلد")).toEqual(["correct", "wrong", "correct"]);
+  });
+
   it("matches disjoined letters said as letters or by name", () => {
     const v = verse("2:1", "الٓمٓ");
     expect(statuses(v, "الم")).toEqual(["correct"]);

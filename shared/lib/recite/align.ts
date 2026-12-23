@@ -57,6 +57,8 @@ const REPEAT_WINDOW = 8;
 const THRESHOLD: Record<Strictness, number> = { lenient: 0.6, strict: 0.8 };
 /** Joining or splitting words needs a near-exact match, or a short word could vanish into its neighbour. */
 const JOIN_THRESHOLD = 0.85;
+/** Most neighbouring words, on either side, compared when only the spaces between them moved or went missing. */
+const MAX_REGROUP = 3;
 
 const COST = {
   substitute: 1,
@@ -66,6 +68,8 @@ const COST = {
   /** Per extra heard word merged into one passage word. */
   merge: 0.05,
   split: 0.05,
+  /** Per word on either side of a group heard with its spaces moved. */
+  regroup: 0.05,
 };
 
 export function makeExpected(verseKey: string, position: number, uthmani: string): ExpectedWord {
@@ -84,6 +88,7 @@ type Step =
   | { op: "match"; k: number }
   | { op: "sub" }
   | { op: "split" }
+  | { op: "regroup"; words: number; k: number }
   | { op: "skip" }
   | { op: "extra"; repeat: boolean };
 
@@ -139,6 +144,11 @@ export function align(expected: ExpectedWord[], heard: string[], options: AlignO
           const joined = bestJoined(expected[i - 2]!, expected[i - 1]!, heard[j - 1]!);
           if (joined >= Math.max(threshold, JOIN_THRESHOLD)) consider(cost[at(i - 2, j - 1)]! + (1 - joined) * 0.5 + COST.split, { op: "split" });
         }
+        for (let w = 2; w <= MAX_REGROUP && w <= i; w++) {
+          for (let k = 1; k <= MAX_REGROUP && k <= j; k++) {
+            if (sameLetters(expected.slice(i - w, i), heard.slice(j - k, j))) consider(cost[at(i - w, j - k)]! + (w + k) * COST.regroup, { op: "regroup", words: w, k });
+          }
+        }
       }
       if (j > 0) {
         const repeat = isRepeat(i, j - 1);
@@ -183,6 +193,14 @@ export function align(expected: ExpectedWord[], heard: string[], options: AlignO
       if (j === m) lastHeardTouches.push(i - 1, i - 2);
       i -= 2;
       j -= 1;
+    } else if (s.op === "regroup") {
+      for (let b = i - s.words; b < i; b++) {
+        words[b] = { status: "correct" };
+        heardEnd[b] = j;
+        if (j === m) lastHeardTouches.push(b);
+      }
+      i -= s.words;
+      j -= s.k;
     } else if (s.op === "skip") {
       words[i - 1] = { status: "skipped" };
       i -= 1;
@@ -203,6 +221,17 @@ export function align(expected: ExpectedWord[], heard: string[], options: AlignO
     }
   }
   return { words, extras, heardEnd };
+}
+
+/**
+ * Whether words of one verse were heard with the same letters but the spaces
+ * elsewhere (قل هو الله heard as "قله والله"). Exact, so no wrong letter can hide.
+ */
+function sameLetters(words: ExpectedWord[], heard: string[]): boolean {
+  if (words.some((w) => w.verseKey !== words[0]!.verseKey)) return false;
+  let rests = [heard.join("")];
+  for (const w of words) rests = rests.flatMap((r) => w.forms.filter((f) => r.startsWith(f)).map((f) => r.slice(f.length)));
+  return rests.includes("");
 }
 
 function bestJoined(a: ExpectedWord, b: ExpectedWord, heard: string): number {
