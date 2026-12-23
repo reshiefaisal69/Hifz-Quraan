@@ -17,7 +17,8 @@ const input = ref(initial());
 const query = ref(initial().trim());
 const page = ref(1);
 const results = ref<SearchResponse | null>(null);
-const loading = ref(false);
+// The server can't search, so it must show the same "Searching…" the browser starts with.
+const loading = ref(query.value.length >= 2);
 const failed = ref(false);
 
 watch(() => route.query.q, () => {
