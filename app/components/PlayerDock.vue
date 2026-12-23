@@ -41,6 +41,8 @@ const subline = computed(() => {
   if (busy.value && !p.value) return "Loading recitation…";
   if (state.status === "ended") return "Finished. Press play to start again.";
   if (!p.value) return state.reciterName;
+  if (state.announcing) return state.announcing;
+  if (p.value.intro) return p.value.intro === "bismillah" ? "Bismillah" : "Introducing the surah";
   const round = p.value.rounds === 1 ? "" : p.value.rounds === 0 ? `, round ${p.value.round}` : `, round ${p.value.round} of ${p.value.rounds}`;
   return `Verse ${p.value.verseKey}, ${p.value.verse} of ${p.value.verses}${round}`;
 });

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SurahTrack } from "#shared/lib/audio/tracks";
-import { islamicNetworkTrack } from "#shared/lib/audio/tracks";
+import { globalAyahNumber, islamicNetworkTrack } from "#shared/lib/audio/tracks";
+import type { Announcement } from "#shared/lib/audio/intro";
 
 const tracks = new Map<string, SurahTrack>();
 vi.mock("./audioSources", () => ({
@@ -403,5 +404,230 @@ describe("Player's silent loop for the locked screen", () => {
     FakeAudio.all[2]!.pause();
     expect(p.state.status).toBe("paused");
     expect(FakeAudio.all[0]!.paused).toBe(true);
+  });
+});
+
+describe("Player with the surah intro", () => {
+  const ayahFile = (c: number, v: number) => new RegExp(`/${globalAyahNumber(c, v)}\\.mp3$`);
+  const both = { name: true, bismillah: true };
+
+  /** A voice we finish by hand, recording what it was asked to say. */
+  function voice() {
+    const said: { a: Announcement; signal: AbortSignal; finish: () => void }[] = [];
+    const speak = (a: Announcement, signal: AbortSignal) =>
+      new Promise<void>((resolve) => {
+        said.push({ a, signal, finish: resolve });
+        signal.addEventListener("abort", () => resolve());
+      });
+    return { said, speak };
+  }
+
+  function introPlayer(speak: (a: Announcement, s: AbortSignal) => Promise<void>, isHidden = () => false) {
+    return new Player({ createAudio: () => new FakeAudio() as unknown as HTMLAudioElement, keepRecent: () => false, speak, isHidden, carrierSrc: () => null });
+  }
+
+  beforeEach(() => {
+    tracks.set("in:ar.alafasy|1", islamicNetworkTrack("in:ar.alafasy", "ar.alafasy", 1)!);
+    tracks.set("in:ar.alafasy|9", islamicNetworkTrack("in:ar.alafasy", "ar.alafasy", 9)!);
+  });
+
+  it("says the name, then plays the reciter's Bismillah, then verse 1", async () => {
+    const v = voice();
+    const p = introPlayer(v.speak);
+    void p.play({ ...req("in:ar.alafasy", 1, 3), intro: both });
+    await flush();
+    expect(v.said.map((x) => x.a.text)).toEqual(["Surah An-Nazi'at · Makki"]);
+    expect(p.state).toMatchObject({ status: "playing", announcing: "Surah An-Nazi'at · Makki" });
+    expect(p.state.progress).toMatchObject({ intro: "name", verse: 1 });
+    expect(p.currentVerseKey).toBeNull();
+    const [a, b] = FakeAudio.all;
+    expect(a!.paused).toBe(true);
+    expect(b!.src).toMatch(ayahFile(1, 1)); // Bismillah loads while the name is said
+
+    v.said[0]!.finish();
+    await flush();
+    expect(p.state.announcing).toBeNull();
+    expect(p.state.progress).toMatchObject({ intro: "bismillah" });
+    expect(b!.paused).toBe(false);
+    await flush();
+    expect(a!.src).toMatch(ayahFile(79, 1));
+
+    b!.finish();
+    await flush();
+    expect(p.state.progress).toMatchObject({ verseKey: "79:1", intro: null });
+    expect(p.currentVerseKey).toBe("79:1");
+    expect(a!.paused).toBe(false);
+  });
+
+  it("keeps the silent loop playing while the name is said", async () => {
+    const v = voice();
+    const p = new Player({ createAudio: () => new FakeAudio() as unknown as HTMLAudioElement, keepRecent: () => false, speak: v.speak, carrierSrc: () => "blob:silence" });
+    void p.play({ ...req("in:ar.alafasy", 1, 3), intro: both });
+    await flush();
+    expect(p.state.announcing).not.toBeNull();
+    expect(FakeAudio.all[2]!.paused).toBe(false);
+    expect(FakeAudio.all[0]!.paused).toBe(true);
+  });
+
+  it("plays only what is turned on", async () => {
+    const v = voice();
+    const p = introPlayer(v.speak);
+    void p.play({ ...req("in:ar.alafasy", 1, 3), intro: { name: false, bismillah: true } });
+    await flush();
+    expect(v.said).toHaveLength(0);
+    expect(p.state.progress).toMatchObject({ intro: "bismillah" });
+    expect(FakeAudio.all[0]!.src).toMatch(ayahFile(1, 1));
+
+    void p.play({ ...req("in:ar.alafasy", 1, 3), intro: null });
+    await flush();
+    expect(p.state.progress).toMatchObject({ verseKey: "79:1", intro: null });
+  });
+
+  it("has no Bismillah before At-Tawbah", async () => {
+    const v = voice();
+    const p = introPlayer(v.speak);
+    void p.play({ ...req("in:ar.alafasy", 1, 3), parts: [{ chapter: 9, from: 1, to: 3 }], intro: both });
+    await flush();
+    expect(v.said[0]!.a.text).toBe("Surah At-Tawbah · Madani");
+    v.said[0]!.finish();
+    await flush();
+    expect(p.state.progress).toMatchObject({ verseKey: "9:1", intro: null });
+  });
+
+  it("skips the name with the screen locked, so the audio never stops", async () => {
+    const v = voice();
+    const p = introPlayer(v.speak, () => true);
+    void p.play({ ...req("in:ar.alafasy", 1, 3), intro: both });
+    await flush();
+    expect(v.said).toHaveLength(0);
+    expect(p.state.progress).toMatchObject({ intro: "bismillah" });
+    expect(p.state.status).toBe("playing");
+  });
+
+  it("goes on to the audio at once if the screen locks while the name is said", async () => {
+    const v = voice();
+    let hidden = false;
+    let onVisibility = () => {};
+    const p = new Player({
+      createAudio: () => new FakeAudio() as unknown as HTMLAudioElement,
+      keepRecent: () => false,
+      speak: v.speak,
+      isHidden: () => hidden,
+      watchVisibility: (cb) => (onVisibility = cb),
+      carrierSrc: () => null,
+    });
+    void p.play({ ...req("in:ar.alafasy", 1, 3), intro: both });
+    await flush();
+    expect(p.state.progress).toMatchObject({ intro: "name" });
+    hidden = true;
+    onVisibility();
+    await flush();
+    expect(v.said[0]!.signal.aborted).toBe(true);
+    expect(p.state.progress).toMatchObject({ intro: "bismillah" });
+    expect(p.state.status).toBe("playing");
+  });
+
+  it("plays the surah when the Bismillah can't be found or won't load", async () => {
+    const v = voice();
+    // A reciter with no Al-Fatihah audio: no Bismillah.
+    tracks.set("qa:7|79", { ...islamicNetworkTrack("in:ar.alafasy", "ar.alafasy", 79)!, reciterKey: "qa:7" });
+    const p = introPlayer(v.speak);
+    void p.play({ ...req("qa:7", 1, 3), intro: { name: false, bismillah: true } });
+    await flush();
+    expect(p.state.progress).toMatchObject({ verseKey: "79:1", intro: null });
+    expect(p.state.status).toBe("playing");
+
+    // The Bismillah file fails to load: left out.
+    const realLoad = FakeAudio.prototype.load;
+    FakeAudio.prototype.load = function (this: FakeAudio) {
+      if (/\/1\.mp3$/.test(this.src)) {
+        this.loads++;
+        queueMicrotask(() => this.dispatchEvent(new Event("error")));
+        return;
+      }
+      realLoad.call(this);
+    };
+    try {
+      void p.play({ ...req("in:ar.alafasy", 1, 3), intro: { name: false, bismillah: true } });
+      await flush();
+      await flush();
+      expect(p.state.status).toBe("playing");
+      expect(p.state.progress).toMatchObject({ verseKey: "79:1", intro: null });
+    } finally {
+      FakeAudio.prototype.load = realLoad;
+    }
+  });
+
+  it("pausing while the name is said stops the voice; play says it again", async () => {
+    const v = voice();
+    const p = introPlayer(v.speak);
+    void p.play({ ...req("in:ar.alafasy", 1, 3), intro: both });
+    await flush();
+    p.toggle();
+    expect(v.said[0]!.signal.aborted).toBe(true);
+    expect(p.state).toMatchObject({ status: "paused", announcing: null });
+    await flush();
+    expect(p.state.progress).toMatchObject({ intro: "name" }); // didn't move on
+    p.toggle();
+    await flush();
+    expect(v.said).toHaveLength(2);
+    expect(p.state.status).toBe("playing");
+  });
+
+  it("next while the name is said goes straight to verse 1", async () => {
+    const v = voice();
+    const p = introPlayer(v.speak);
+    void p.play({ ...req("in:ar.alafasy", 1, 3), intro: both });
+    await flush();
+    p.next();
+    await flush();
+    expect(v.said[0]!.signal.aborted).toBe(true);
+    expect(p.state.progress).toMatchObject({ verseKey: "79:1", intro: null });
+  });
+
+  it("introduces the surah again at the start of each round, not before each repeat", async () => {
+    const v = voice();
+    const p = introPlayer(v.speak);
+    void p.play({ ...req("in:ar.alafasy", 1, 2, 2, 2), intro: { name: false, bismillah: true } });
+    await flush();
+    const seen: string[] = [];
+    for (let i = 0; i < 6; i++) {
+      seen.push(p.state.progress!.intro ?? `${p.state.progress!.verseKey}#${p.state.progress!.repeat}`);
+      FakeAudio.all.find((el) => !el.paused)!.finish();
+      await flush();
+    }
+    expect(seen).toEqual(["bismillah", "79:1#1", "79:1#2", "79:2#1", "79:2#2", "bismillah"]);
+    expect(p.state.progress?.round).toBe(2);
+  });
+
+  it("plays a whole-surah file's own opening and runs straight into verse 1", async () => {
+    const v = voice();
+    tracks.set("qc:3|67", {
+      reciterKey: "qc:3", chapter: 67, singleFile: true, hasTimings: true, fileSize: 1000,
+      verses: Array.from({ length: 30 }, (_, i) => ({ verseKey: `67:${i + 1}`, url: "https://a.test/067.mp3", startMs: 6000 + i * 5000, endMs: 6000 + (i + 1) * 5000 })),
+    });
+    const p = introPlayer(v.speak);
+    void p.play({ ...req("qc:3", 1, 30), parts: [{ chapter: 67, from: 1, to: 30 }], intro: { name: false, bismillah: true } });
+    await flush();
+    const el = FakeAudio.all[0]!;
+    expect(el.src).toBe("https://a.test/067.mp3");
+    expect(el.currentTime).toBe(0);
+    expect(p.state.progress).toMatchObject({ intro: "bismillah" });
+    el.seeks.length = 0;
+    el.advanceTo(5.99);
+    await flush();
+    expect(p.state.progress).toMatchObject({ verseKey: "67:1", intro: null });
+    expect(el.seeks).toEqual([]);
+  });
+
+  it("starts with the intro when playing from verse 1, and without it from later verses", async () => {
+    const v = voice();
+    const p = introPlayer(v.speak);
+    void p.play({ ...req("in:ar.alafasy", 1, 46), intro: both, startAt: "79:1" });
+    await flush();
+    expect(p.state.progress).toMatchObject({ intro: "name" });
+    void p.play({ ...req("in:ar.alafasy", 1, 46), intro: both, startAt: "79:5" });
+    await flush();
+    expect(p.state.progress).toMatchObject({ verseKey: "79:5", intro: null });
   });
 });

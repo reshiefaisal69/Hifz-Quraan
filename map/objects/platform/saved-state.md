@@ -18,7 +18,8 @@ Anything read back is cleaned first, so old or damaged data can't break the page
 ## Shape
 
 - Shared store: `shared/lib/store/localStore.ts:12`. Vue side: `app/composables/useStores.ts:10`
-- Names: `hifz-quraan:settings:v1` (`shared/lib/store/settings.ts:129`) and `hifz-quraan:reading:v1` (`shared/lib/store/bookmarks.ts:60`)
+- Names: `hifz-quraan:settings:v1` (`shared/lib/store/settings.ts:150`) and `hifz-quraan:reading:v1` (`shared/lib/store/bookmarks.ts:60`)
+- `surahIntro` holds two choices, for normal listening (on by default) and for repeating (off by default), each with the name and Bismillah: `shared/lib/audio/intro.ts`
 - Theme and font sizes are applied in `app/plugins/client-setup.client.ts:15-21`
 
 ## Connected to
@@ -30,8 +31,8 @@ Anything read back is cleaned first, so old or damaged data can't break the page
 
 - **Hits:**
   - Settings name, or the `theme` field: `app/app.vue:3` has both typed in, to set the theme before the page paints
-  - A new setting must be added in three places: the type, the defaults and `sanitizeSettings`. The type checker catches a missing required field, but an optional one is silently dropped on every save: `shared/lib/store/settings.ts:94`, `shared/lib/store/localStore.ts:42`
-  - A new choice for an existing setting: also its list at `shared/lib/store/settings.ts:67-72`, or it resets on every save
+  - A new setting must be added in three places: the type, the defaults and `sanitizeSettings`. The type checker catches a missing required field, but an optional one is silently dropped on every save: `shared/lib/store/settings.ts:114`, `shared/lib/store/localStore.ts:42`
+  - A new choice for an existing setting: also its list at `shared/lib/store/settings.ts:74-79`, or it resets on every save
   - A new theme: that list, plus the picker (`app/components/SettingsDrawer.vue:129`), `app/app.vue:3` and the colours in `app/assets/css/main.css:36-48`
   - Renaming either key: people lose what they saved, unless you copy it over
 - **Does not hit:** a second device. Nothing syncs

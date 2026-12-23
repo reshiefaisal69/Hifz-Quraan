@@ -95,7 +95,7 @@ describe("helpers", () => {
 
   it("reports progress for the player", () => {
     expect(progressOf(pass, { index: 3, round: 2 }, { verseRepeat: 2, rangeRepeat: 0 })).toEqual({
-      verseKey: "79:21", verse: 2, verses: 3, repeat: 2, repeats: 2, round: 2, rounds: 0,
+      verseKey: "79:21", verse: 2, verses: 3, repeat: 2, repeats: 2, round: 2, rounds: 0, intro: null,
     });
     expect(progressOf(pass, { index: 99, round: 1 }, { verseRepeat: 1, rangeRepeat: 1 })).toBeNull();
   });

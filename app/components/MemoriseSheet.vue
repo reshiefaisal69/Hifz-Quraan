@@ -16,6 +16,7 @@ import { fallbackReciter, reciterLabel } from "#shared/lib/audio/reciters";
 import { useReciterList } from "~/utils/audioSources";
 import { downloadId, formatBytes } from "#shared/lib/audio/store";
 import { VERSE_COUNTS } from "#shared/lib/quran/constants";
+import { isRepeating, startsSurah } from "#shared/lib/audio/intro";
 
 const VERSE_REPEATS = [1, 2, 3, 4, 5, 7, 10, 15, 20];
 const RANGE_REPEATS = [1, 2, 3, 5, 7, 10, 20, 0];
@@ -76,6 +77,16 @@ const summary = computed(() => {
   const all = rangeRepeat.value === 0 ? ", until you stop" : rangeRepeat.value > 1 ? `, ${rangeRepeat.value} rounds` : "";
   return `${chapterName.value} ${chapter.value}:${from.value}${verses > 1 ? `-${to.value}` : ""}, ${verses} verse${verses > 1 ? "s" : ""}${each}${all}`;
 });
+
+/** The intro choices that apply to this passage: repeating, or normal listening. */
+const introMode = computed(() => (isRepeating({ verseRepeat: verseRepeat.value, rangeRepeat: rangeRepeat.value }) ? "repeat" : "listen"));
+const showIntro = computed(() => startsSurah({ chapter: chapter.value, from: from.value, to: to.value }));
+const intro = computed(() => settings.value.surahIntro[introMode.value]);
+
+function setIntro(part: "name" | "bismillah", on: boolean) {
+  const cur = settings.value.surahIntro;
+  update({ surahIntro: { ...cur, [introMode.value]: { ...cur[introMode.value], [part]: on } } });
+}
 
 function remember() {
   update({ reciterKey: reciterKey.value, verseRepeat: verseRepeat.value, rangeRepeat: rangeRepeat.value });
@@ -196,6 +207,12 @@ watch(memorise, (open) => {
           <select v-model.number="rangeRepeat"><option v-for="n in RANGE_REPEATS" :key="n" :value="n">{{ n === 0 ? "Until I stop" : n === 1 ? "Once" : `${n} times` }}</option></select>
         </label>
       </div>
+
+      <fieldset v-if="showIntro" class="intro-choices">
+        <legend class="field-label">Before the surah{{ introMode === "repeat" ? ", when repeating" : "" }}</legend>
+        <label class="check"><input type="checkbox" :checked="intro.name" @change="setIntro('name', ($event.target as HTMLInputElement).checked)"> Say its name and if it is Makki or Madani</label>
+        <label v-if="chapter !== 1 && chapter !== 9" class="check"><input type="checkbox" :checked="intro.bismillah" @change="setIntro('bismillah', ($event.target as HTMLInputElement).checked)"> Play Bismillah</label>
+      </fieldset>
 
       <p class="muted small" style="margin: 0">{{ summary }}</p>
 

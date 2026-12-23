@@ -20,6 +20,9 @@ import { audioStore, type SharedDownload } from "./audioStore";
 import { canStreamType, mediaSourceFor, type StreamSource } from "./streamSource";
 import { measureSpeechBounds, speechBoundsOf } from "./verseTrim";
 import type { SpeechBounds } from "#shared/lib/audio/silence";
+import { announcement, bismillahSource, needsFatiha, type IntroOptions } from "#shared/lib/audio/intro";
+import type { SurahTrack } from "#shared/lib/audio/tracks";
+import { speakAnnouncement, type Speak } from "./announce";
 
 export interface PlayRequest {
   parts: RangePart[];
@@ -30,6 +33,11 @@ export interface PlayRequest {
   repeat: RepeatSettings;
   /** Start at this verse key (inside the range) instead of the first. */
   startAt?: string;
+  /**
+   * What to play before each surah that a part starts from verse 1: its name
+   * and Makki or Madani, and Bismillah. Absent or null plays the verses only.
+   */
+  intro?: IntroOptions | null;
 }
 
 export type PlayerStatus = "idle" | "loading" | "playing" | "paused" | "ended" | "error";
@@ -44,6 +52,8 @@ export interface PlayerState {
   progress: Progress | null;
   request: PlayRequest | null;
   rate: number;
+  /** While a surah's name is being said, e.g. "Surah Al-Mulk · Makki". */
+  announcing: string | null;
 }
 
 /** Surah files up to this size are saved while they play, so replays need no data. */
@@ -83,6 +93,8 @@ export interface PlayerOptions {
   watchVisibility?: (onChange: () => void) => void;
   /** Address of a silent loop to keep playing alongside (see `carrier`); null for none. */
   carrierSrc?: () => string | null;
+  /** Says a surah's name; resolves when done, or at once if it can't. */
+  speak?: Speak;
 }
 
 export class Player {
@@ -95,6 +107,7 @@ export class Player {
     progress: null,
     request: null,
     rate: 1,
+    announcing: null,
   });
 
   private decks: Deck[] = [];
@@ -133,6 +146,13 @@ export class Player {
   /** True while the player itself pauses the loop, so its pause event isn't taken as the person's. */
   private carrierPausing = false;
   private readonly carrierSrc: () => string | null;
+  private readonly speak: Speak;
+  /** Stops the surah name being said. */
+  private speaking: AbortController | null = null;
+  /** Ends the name early and moves on (the screen was locked). */
+  private voice: AbortController | null = null;
+  /** True while a Bismillah file loads (a failure then skips it, see startSegment). */
+  private loadingIntro = false;
 
   constructor(opts: PlayerOptions = {}) {
     this.isHidden = opts.isHidden ?? (() => typeof document !== "undefined" && document.visibilityState === "hidden");
@@ -143,6 +163,7 @@ export class Player {
     this.canStream = opts.canStream ?? canStreamType;
     this.streamSource = opts.streamSource ?? mediaSourceFor;
     this.carrierSrc = opts.carrierSrc ?? silentLoopUrl;
+    this.speak = opts.speak ?? speakAnnouncement;
     this.watchVisibility = opts.watchVisibility ?? ((onChange) => {
       if (typeof document !== "undefined") document.addEventListener("visibilitychange", onChange);
     });
@@ -163,7 +184,7 @@ export class Player {
   }
 
   get currentVerseKey(): string | null {
-    return this.state.status === "idle" ? null : (this.state.progress?.verseKey ?? null);
+    return this.state.status === "idle" || this.state.progress?.intro ? null : (this.state.progress?.verseKey ?? null);
   }
 
   private ensureDecks(): void {
@@ -179,7 +200,11 @@ export class Player {
       this.decks.push({ el, url: null, release: null, stopStream: null });
     }
     this.watchVisibility(() => {
-      if (this.isHidden()) void this.leaveStreams();
+      if (!this.isHidden()) return;
+      // Locked while the name is said: go on to the audio now, while the
+      // phone still lets it start.
+      this.voice?.abort();
+      void this.leaveStreams();
     });
     this.startCarrier();
   }
@@ -281,8 +306,20 @@ export class Player {
       const chapters = [...new Set(req.parts.map((p) => p.chapter))];
       const tracks = await Promise.all(chapters.map((c) => loadTrack(req.reciterKey, c)));
       if (token !== this.token) return;
-      this.sizes = new Map(tracks.filter((t) => t.singleFile).map((t) => [t.verses[0]!.url, t.fileSize]));
-      this.pass = buildPass(tracks, req.parts, this.repeat.verseRepeat);
+      const fatiha = await this.fatihaFor(tracks, req);
+      if (token !== this.token) return;
+      const all = fatiha ? [...tracks, fatiha] : tracks;
+      this.sizes = new Map(all.filter((t) => t.singleFile).map((t) => [t.verses[0]!.url, t.fileSize]));
+      const intro = req.intro;
+      this.pass = buildPass(tracks, req.parts, this.repeat.verseRepeat, intro && {
+        name: intro.name,
+        bismillah: (c) => {
+          const t = tracks.find((x) => x.chapter === c);
+          const b = intro.bismillah && t ? bismillahSource(t, fatiha) : null;
+          // Offline, a Bismillah that isn't on the device would only fail.
+          return b && (isOnline() || audioStore.has(b.url) || b.url === t?.verses[0]?.url) ? b : null;
+        },
+      });
       if (this.pass.length === 0) throw new Error("No recitation audio was found for this selection.");
       const start = req.startAt ? this.pass.findIndex((s) => s.verseKey === req.startAt) : 0;
       this.pos = { index: Math.max(0, start), round: 1 };
@@ -291,6 +328,16 @@ export class Player {
       if (token !== this.token) return;
       this.fail(e instanceof Error ? e.message : "Couldn't load the recitation.");
     }
+  }
+
+  /**
+   * The reciter's Al-Fatihah, whose first verse is the Bismillah played before
+   * other surahs. Only loaded when needed; without it there is no Bismillah,
+   * and the surah still plays.
+   */
+  private async fatihaFor(tracks: SurahTrack[], req: PlayRequest): Promise<SurahTrack | null> {
+    if (!needsFatiha(tracks, req.parts, req.intro)) return null;
+    return tracks.find((t) => t.chapter === 1) ?? (await loadTrack(req.reciterKey, 1).catch(() => null));
   }
 
   private fail(message: string): void {
@@ -405,6 +452,8 @@ export class Player {
   }
 
   private async startSegment(prev: Segment | null, seg: Segment, token: number): Promise<void> {
+    this.stopSpeaking();
+    if (seg.intro === "name") return this.announce(seg, token);
     const t = planTransition(prev, seg);
     const deck = this.deck;
     const other = this.other;
@@ -423,7 +472,18 @@ export class Player {
     }
     if (t.kind === "switch" || deck.url !== seg.url) {
       if (this.state.status !== "playing") this.state.status = "loading";
-      await this.load(deck, seg, token);
+      this.loadingIntro = seg.intro === "bismillah";
+      try {
+        await this.load(deck, seg, token);
+      } catch (e) {
+        // A Bismillah that won't load is left out; the surah still plays.
+        if (seg.intro !== "bismillah" || token !== this.token) throw e;
+        this.loadingIntro = false;
+        await this.skipIntro(token);
+        return;
+      } finally {
+        this.loadingIntro = false;
+      }
       if (token !== this.token) return;
       this.deck.el.currentTime = this.startMsOf(seg) / 1000;
     } else if (t.kind === "seek") {
@@ -444,6 +504,55 @@ export class Player {
     }
     if (token !== this.token) return;
     this.afterStart(token);
+  }
+
+  /**
+   * Says the surah's name and Makki or Madani, then moves on to Bismillah or
+   * the first verse. With the screen locked it is skipped: the element that
+   * is playing has to move straight on, because phones may refuse to start
+   * audio again once it has stopped.
+   */
+  private async announce(seg: Segment, token: number): Promise<void> {
+    const a = announcement(Number(seg.verseKey.split(":")[0]));
+    if (!a || this.isHidden()) {
+      await this.skipIntro(token);
+      return;
+    }
+    const speaking = (this.speaking = new AbortController());
+    Object.assign(this.state, { status: "playing", loadingText: null, announcing: a.text });
+    this.deck.el.pause();
+    this.updateProgress();
+    this.stopWatch();
+    void this.prepareAhead(token);
+    const voice = (this.voice = new AbortController());
+    const stop = () => voice.abort();
+    speaking.signal.addEventListener("abort", stop, { once: true });
+    await this.speak(a, voice.signal).catch(() => undefined);
+    if (this.voice === voice) this.voice = null;
+    if (token !== this.token || speaking.signal.aborted || this.speaking !== speaking) return;
+    this.speaking = null;
+    this.state.announcing = null;
+    await this.skipIntro(token);
+  }
+
+  /** Moves on from part of the intro to what follows it. */
+  private async skipIntro(token: number): Promise<void> {
+    const prev = this.segment;
+    const next = nextPosition(this.pos, this.pass.length, this.repeat.rangeRepeat);
+    if (token !== this.token) return;
+    if (!next) {
+      this.deck.el.pause();
+      this.state.status = "ended";
+      return;
+    }
+    this.pos = next;
+    await this.startSegment(prev, this.segment!, token);
+  }
+
+  private stopSpeaking(): void {
+    this.speaking?.abort();
+    this.speaking = null;
+    if (this.state.announcing) this.state.announcing = null;
   }
 
   private afterStart(token: number): void {
@@ -488,6 +597,7 @@ export class Player {
       pos = nextPosition(pos, this.pass.length, this.repeat.rangeRepeat);
       if (!pos) return null;
       const s = this.pass[pos.index]!;
+      if (!s.url) continue;
       // Another file, or the same verse file again (a repeat plays from the
       // other element instead of seeking back). Whole-surah files repeat by
       // seeking, so they aren't loaded twice.
@@ -545,7 +655,7 @@ export class Player {
       pos = nextPosition(pos, this.pass.length, this.repeat.rangeRepeat);
       if (!pos) break;
       const s = this.pass[pos.index]!;
-      if (s.startMs !== null || s.url === cur.url || found.has(s.url)) continue;
+      if (!s.url || s.startMs !== null || s.url === cur.url || found.has(s.url)) continue;
       if (audioStore.has(s.url) || !this.shouldSave(s)) continue;
       found.set(s.url, s);
     }
@@ -612,7 +722,7 @@ export class Player {
   /** Called often while playing; moves on when a timed verse reaches its end. */
   private onTick(): void {
     const seg = this.segment;
-    if (!seg || this.state.status !== "playing" || this.advancing) return;
+    if (!seg || !seg.url || this.state.status !== "playing" || this.advancing) return;
     const endMs = this.endMsOf(seg);
     if (endMs === null) return;
     const el = this.deck.el;
@@ -620,18 +730,23 @@ export class Player {
   }
 
   private onEnded(el: HTMLAudioElement): void {
-    if (el !== this.deck.el || this.state.status === "idle") return;
+    if (el !== this.deck.el || this.state.status === "idle" || this.state.announcing) return;
     void this.advance();
   }
 
   private onError(el: HTMLAudioElement): void {
     if (el !== this.deck.el || !el.getAttribute("src") || this.state.status === "idle") return;
+    if (this.segment?.intro === "bismillah") {
+      // While loading, the load itself skips it.
+      if (!this.loadingIntro && !this.advancing) void this.advance();
+      return;
+    }
     this.fail("Couldn't play this recitation. Check your connection and try again.");
   }
 
   private onPauseEvent(el: HTMLAudioElement): void {
     // A pause from the lock screen or headphones.
-    if (el === this.deck.el && this.state.status === "playing" && !this.advancing && !el.ended) {
+    if (el === this.deck.el && this.state.status === "playing" && !this.advancing && !el.ended && !this.state.announcing) {
       this.state.status = "paused";
       this.stopWatch();
       this.updatePlaybackState();
@@ -639,7 +754,7 @@ export class Player {
   }
 
   private onPlayEvent(el: HTMLAudioElement): void {
-    if (el === this.deck.el && this.state.status === "paused") {
+    if (el === this.deck.el && this.state.status === "paused" && this.segment?.url) {
       this.state.status = "playing";
       this.startWatch();
       this.updatePlaybackState();
@@ -673,10 +788,14 @@ export class Player {
       return;
     }
     if (this.state.status === "playing") {
+      this.stopSpeaking();
       el.pause();
       this.state.status = "paused";
       this.stopWatch();
       this.updatePlaybackState();
+    } else if (this.state.status === "paused" && this.segment?.intro === "name") {
+      // Paused while the name was being said: say it again.
+      void this.startSegment(null, this.segment, this.token);
     } else if (this.state.status === "paused") {
       el.playbackRate = this.state.rate;
       el.play().then(
@@ -723,12 +842,18 @@ export class Player {
     const single: Segment[] = [];
     let last = -1;
     for (const s of this.pass) {
+      if (s.intro) {
+        single.push(s);
+        continue;
+      }
       if (s.verseIndex === last) continue;
       last = s.verseIndex;
       for (let r = 1; r <= verseRepeat; r++) single.push({ ...s, repeat: r });
     }
     this.pass = single;
-    const idx = single.findIndex((s) => s.verseIndex === seg.verseIndex && s.repeat === Math.min(seg.repeat, verseRepeat));
+    const idx = seg.intro
+      ? single.findIndex((s) => s.verseIndex === seg.verseIndex && s.intro === seg.intro)
+      : single.findIndex((s) => !s.intro && s.verseIndex === seg.verseIndex && s.repeat === Math.min(seg.repeat, verseRepeat));
     this.pos = { index: Math.max(0, idx), round: rangeRepeat === 0 ? this.pos.round : Math.min(this.pos.round, rangeRepeat) };
     this.updateProgress();
   }
@@ -742,6 +867,7 @@ export class Player {
   }
 
   private stopAudio(): void {
+    this.stopSpeaking();
     this.stopWatch();
     this.stopFetchingAhead();
     for (const d of this.decks) {
@@ -775,7 +901,7 @@ export class Player {
     const p = this.state.progress;
     navigator.mediaSession.playbackState = this.state.status === "paused" ? "paused" : "playing";
     navigator.mediaSession.metadata = new MediaMetadata({
-      title: p ? `${this.state.label}, verse ${p.verseKey}` : this.state.label,
+      title: !p ? this.state.label : p.intro === "name" ? `${this.state.label}, introduction` : p.intro === "bismillah" ? `${this.state.label}, Bismillah` : `${this.state.label}, verse ${p.verseKey}`,
       artist: this.state.reciterName,
       album: "Hifz Quraan",
     });
@@ -816,6 +942,10 @@ function silentLoopUrl(): string | null {
   bytes.fill(128, 44); // 8-bit silence is the middle value
   silentLoop = URL.createObjectURL(new Blob([bytes], { type: "audio/wav" }));
   return silentLoop;
+}
+
+function isOnline(): boolean {
+  return typeof navigator === "undefined" || navigator.onLine !== false;
 }
 
 /** Waits until the element has enough audio to play on, or the time runs out. */

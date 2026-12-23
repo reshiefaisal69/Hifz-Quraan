@@ -19,8 +19,9 @@ Some reciters have a file per verse and some have one per surah with timings. A 
 
 - Track: `shared/lib/audio/tracks.ts:16`. Built by source: `shared/lib/audio/tracks.ts:42`, `shared/lib/audio/tracks.ts:55`, `shared/lib/audio/tracks.ts:80`
 - With no timings, the whole surah plays as one piece: `shared/lib/audio/tracks.ts:97-99`
-- Play order: `buildPass` (`shared/lib/audio/timeline.ts:39`). Repeat 0 means "until stopped": `shared/lib/audio/timeline.ts:65`
-- Keep playing, seek or change file: `shared/lib/audio/timeline.ts:94`
+- Play order: `buildPass` (`shared/lib/audio/timeline.ts:54`). Repeat 0 means "until stopped": `shared/lib/audio/timeline.ts:87`
+- A surah started from verse 1 can begin with intro segments (`intro: "name"` with no audio, or `"bismillah"`), which carry the first verse's key and index and play once per round: `shared/lib/audio/timeline.ts:62-67`, `shared/lib/audio/intro.ts`
+- Keep playing, seek or change file: `shared/lib/audio/timeline.ts:124`
 
 ## Connected to
 
@@ -33,7 +34,7 @@ Some reciters have a file per verse and some have one per surah with timings. A 
 - **Hits:**
   - [Player](player.md), which plays the segments
   - Saved downloads keep a copy of the track. A new field must also be added to `sanitizeIndex`, or it is lost on reload: `shared/lib/audio/store.ts:89-101`
-- **Does not hit:** the repeat choices in settings, which are stored separately: `shared/lib/store/settings.ts:24-26`
+- **Does not hit:** the repeat choices in settings, which are stored separately: `shared/lib/store/settings.ts:25-27`
 
 ## Surfaces
 

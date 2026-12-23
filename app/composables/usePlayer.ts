@@ -5,6 +5,7 @@ import { Player, type PlayRequest } from "~/utils/player";
 import { settingsStore } from "#shared/lib/store/settings";
 import { fallbackReciter, reciterLabel } from "#shared/lib/audio/reciters";
 import type { RangePart } from "#shared/lib/audio/timeline";
+import { introFor } from "#shared/lib/audio/intro";
 import { useReciterList } from "~/utils/audioSources";
 import { useSettings } from "./useStores";
 
@@ -25,16 +26,22 @@ export function usePlayer() {
     () => reciters.value?.find((r) => r.key === settings.value.reciterKey) ?? fallbackReciter(settings.value.reciterKey),
   );
 
-  /** Plays verses with the reciter and repeats from settings. */
+  /**
+   * Plays verses with the reciter and repeats from settings. A surah played
+   * from its first verse gets the intro chosen in settings for normal
+   * listening or for repeating; pass `intro: null` to leave it out.
+   */
   function playParts(parts: RangePart[], label: string, extra: Partial<PlayRequest> = {}) {
     const s = settings.value;
     p.setRate(s.playbackRate);
+    const repeat = extra.repeat ?? { verseRepeat: s.verseRepeat, rangeRepeat: s.rangeRepeat };
     return p.play({
       parts,
       label,
       reciterKey: s.reciterKey,
       reciterName: reciterLabel(currentReciter.value),
-      repeat: { verseRepeat: s.verseRepeat, rangeRepeat: s.rangeRepeat },
+      repeat,
+      intro: introFor(s.surahIntro, repeat),
       ...extra,
     });
   }
@@ -42,7 +49,8 @@ export function usePlayer() {
   return {
     player: p,
     state: p.view,
-    currentVerseKey: computed(() => (p.state.status === "idle" ? null : (p.state.progress?.verseKey ?? null))),
+    // Nothing is highlighted while a surah's intro plays.
+    currentVerseKey: computed(() => (p.state.status === "idle" || p.state.progress?.intro ? null : (p.state.progress?.verseKey ?? null))),
     currentReciter,
     playParts,
   };
