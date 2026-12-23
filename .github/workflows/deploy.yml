@@ -9,8 +9,7 @@
 # Vercel's own GitHub link still builds preview deployments for pull requests
 # and other branches. vercel.json turns its automatic deploy off for main and
 # develop, so each push to them is deployed once, by this workflow. It also
-# sets the framework to Nuxt, so `vercel build` builds this app with Nitro's
-# Vercel preset whatever the project's dashboard setting says.
+# sets the framework to Nuxt, whatever the project's dashboard setting says.
 #
 # Needs one repository secret: VERCEL_TOKEN (a Vercel access token).
 # The Vercel team, project and sandbox address come from repository variables
@@ -72,6 +71,9 @@ jobs:
       - name: Pull ${{ env.VERCEL_ENV }} settings and environment variables
         run: vercel pull --yes --environment="$VERCEL_ENV"
       - name: Build
+        env:
+          # Nitro sees GitHub Actions before Vercel and would build a plain Node server.
+          NITRO_PRESET: vercel
         run: |
           if [ "$VERCEL_ENV" = production ]; then
             vercel build --prod
