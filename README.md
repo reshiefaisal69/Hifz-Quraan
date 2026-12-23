@@ -95,28 +95,8 @@ for up to seven days, as the Quran Foundation terms allow.
 
 ## Code layout
 
-- `app/pages/` — pages (Nuxt file routing)
-- `app/components/` — reader, verse card, player dock, memorise sheet,
-  settings drawer, reciter picker
-- `app/utils/player.ts` — the recitation player (two audio elements, gapless
-  moves, repeats); `audioStore.ts` (offline cache), `downloads.ts`
-- `shared/lib/audio/` — reciters, tracks, the play timeline and repeat
-  logic, the cache index, MP3 joining (no browser code, fully unit-tested)
-- `shared/lib/recite/` — recite from memory: Arabic text cleanup, word
-  alignment, the session and pause detection (no browser code, unit-tested)
-- `app/pages/recite/`, `app/composables/useRecite.ts`, `app/utils/recite/`,
-  `app/workers/recognizer.worker.ts` — the recite page, microphone and the
-  speech model's worker
-- `shared/lib/quran/` — API client, types, verse keys, navigation
-- `shared/lib/html/sanitize.ts` — allow-list parser for HTML from the API
-  (translations, tafsir, tajweed); API HTML is never injected as raw HTML
-- `server/api/` — `/api/quran/*`, `/api/reciters`, and `/api/recite/*` (passes
-  finished phrases to the speech server)
-- `speech-server/` — the optional speech server (Python, faster-whisper) and
-  its setup for Oracle Cloud's free Ampere server; see its README
-- `server/lib/` — upstream client, OAuth token handling, proxy allowlist
-- `public/` — service worker, web app manifest, icons, offline page
-- `tests/` — fixtures, component tests and the integration test
+[AGENTS.md](AGENTS.md) lists the folders. The [system map](map/AGENTS.md) explains
+each part and what else a change affects, for people and coding agents.
 
 ## Credits
 
