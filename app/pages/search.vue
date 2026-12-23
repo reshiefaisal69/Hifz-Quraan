@@ -16,6 +16,8 @@ const initial = () => (typeof route.query.q === "string" ? route.query.q : "");
 const input = ref(initial());
 const query = ref(initial().trim());
 const page = ref(1);
+// Counts submits, so searching the same words again still searches.
+const submits = ref(0);
 const results = ref<SearchResponse | null>(null);
 // The server can't search, so it must show the same "Searching…" the browser starts with.
 const loading = ref(query.value.length >= 2);
@@ -31,7 +33,7 @@ const nav = computed(() => quickNavigate(input.value, chapters.value ?? []));
 
 let token = 0;
 watch(
-  [query, page],
+  [query, page, submits],
   async ([q, p]) => {
     if (import.meta.server || q.length < 2) {
       results.value = null;
@@ -40,6 +42,7 @@ watch(
     const t = ++token;
     loading.value = true;
     failed.value = false;
+    results.value = null;
     try {
       const r = await searchQuran(browserFetcher, q, p);
       if (t !== token) return;
@@ -60,6 +63,7 @@ function submit() {
   void router.replace(`/search?q=${encodeURIComponent(q)}`);
   query.value = q;
   page.value = 1;
+  submits.value++;
 }
 
 const nameOf = (key: string) => {
