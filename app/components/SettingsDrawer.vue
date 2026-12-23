@@ -5,6 +5,7 @@ import ReciterPicker from "./ReciterPicker.vue";
 import { useUi } from "~/composables/useUi";
 import { useSettings } from "~/composables/useStores";
 import { usePlayer } from "~/composables/usePlayer";
+import { useInstall } from "~/composables/useInstall";
 import { PLAYBACK_RATES, type Settings } from "#shared/lib/store/settings";
 import { browserFetcher, getTafsirs, getTranslations } from "#shared/lib/quran/api";
 import type { TafsirResource, TranslationResource } from "#shared/lib/quran/types";
@@ -16,6 +17,7 @@ const MAX_TRANSLATIONS = 5;
 const { settingsOpen, closeSettings } = useUi();
 const { settings, update, reset } = useSettings();
 const { player } = usePlayer();
+const { installed, ios, canInstall, install } = useInstall();
 const panel = ref<HTMLElement | null>(null);
 const filter = ref("");
 const translations = shallowRef<TranslationResource[] | null>(null);
@@ -209,6 +211,17 @@ const scripts = [
           <option value="none">Nothing</option>
         </select>
       </label>
+
+      <h3>App on this device</h3>
+      <p v-if="installed" class="small" style="margin-top: 0">Hifz Quraan is installed on this device.</p>
+      <template v-else>
+        <button v-if="canInstall" type="button" class="btn outline" @click="install">Install on this device</button>
+        <p class="muted small" :style="canInstall ? '' : 'margin-top: 0'">
+          <template v-if="canInstall">It opens from your home screen in its own window, and works offline.</template>
+          <template v-else-if="ios">In Safari, tap Share, then Add to Home Screen.</template>
+          <template v-else>In your browser's menu, choose Install app or Add to Home screen.</template>
+        </p>
+      </template>
 
       <h3>Audio</h3>
       <ReciterPicker v-model="reciterKey" />

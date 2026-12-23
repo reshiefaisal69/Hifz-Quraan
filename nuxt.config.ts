@@ -38,7 +38,9 @@ export default defineNuxtConfig({
         { name: "apple-mobile-web-app-capable", content: "yes" },
       ],
       link: [
-        { rel: "manifest", href: "/manifest.webmanifest" },
+        // With credentials: on a Vercel preview behind sign-in, the manifest
+        // is refused without the sign-in cookie, and the app can't be installed.
+        { rel: "manifest", href: "/manifest.webmanifest", crossorigin: "use-credentials" },
         { rel: "icon", href: "/icon.svg", type: "image/svg+xml" },
         { rel: "apple-touch-icon", href: "/icon-192.png" },
       ],

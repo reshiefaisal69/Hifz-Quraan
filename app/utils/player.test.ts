@@ -360,3 +360,48 @@ describe("Player errors", () => {
     expect(p.state.progress?.verseKey).toBe("79:20");
   });
 });
+
+describe("Player's silent loop for the locked screen", () => {
+  function loopPlayer() {
+    return new Player({ createAudio: () => new FakeAudio() as unknown as HTMLAudioElement, keepRecent: () => false, carrierSrc: () => "blob:silence" });
+  }
+
+  it("plays a silent loop for as long as the recitation plays", async () => {
+    const p = loopPlayer();
+    await p.play(req("qc:3", 20, 21));
+    const loop = FakeAudio.all[2]! as FakeAudio & { loop: boolean };
+    expect(loop.src).toBe("blob:silence");
+    expect(loop.loop).toBe(true);
+    expect(loop.paused).toBe(false);
+    p.toggle();
+    expect(loop.paused).toBe(true);
+    p.toggle();
+    await flush();
+    expect(loop.paused).toBe(false);
+    p.stop();
+    expect(loop.paused).toBe(true);
+  });
+
+  it("starts the loop inside the tap, before anything loads", () => {
+    const p = loopPlayer();
+    void p.play(req("qc:3", 20, 21));
+    expect(FakeAudio.all[2]!.paused).toBe(false);
+  });
+
+  it("stops the loop when the passage ends", async () => {
+    const p = loopPlayer();
+    await p.play(req("qc:3", 20, 20));
+    FakeAudio.all[0]!.advanceTo(100);
+    await flush();
+    expect(p.state.status).toBe("ended");
+    expect(FakeAudio.all[2]!.paused).toBe(true);
+  });
+
+  it("pauses the recitation when the phone pauses the loop", async () => {
+    const p = loopPlayer();
+    await p.play(req("qc:3", 20, 21));
+    FakeAudio.all[2]!.pause();
+    expect(p.state.status).toBe("paused");
+    expect(FakeAudio.all[0]!.paused).toBe(true);
+  });
+});

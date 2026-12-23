@@ -6,7 +6,7 @@
 //   because the Quran Foundation terms don't allow keeping API content longer.
 // - Recitation audio is not handled here: the app stores it itself (app/utils/audioStore.ts).
 
-const VERSION = "v1";
+const VERSION = "v2";
 const STATIC = `hifz-static-${VERSION}`;
 const PAGES = `hifz-pages-${VERSION}`;
 const DATA = `hifz-data-${VERSION}`;
